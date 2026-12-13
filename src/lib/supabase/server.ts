@@ -10,7 +10,7 @@ export async function createClient(): Promise<SupabaseClient> {
       url: process.env.NEON_AUTH_BASE_URL!,
       fetchOptions: {
         headers: {
-          Cookie: cookieStore.toString(),
+          Cookie: cookieStore.getAll().map(({ name, value }) => `${name}=${value}`).join('; '),
         },
       },
     },
