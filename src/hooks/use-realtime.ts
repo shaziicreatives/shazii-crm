@@ -43,7 +43,7 @@ export function useRealtime({
     const supabase = createClient();
     let cancelled = false;
     let inFlight = false;
-    let initialized = false;
+    const conversationSnapshot = new Map<string, Conversation>();
     const startupCutoff = Date.now() - 10_000;
     let conversationCursor = new Date(startupCutoff).toISOString();
     const messageSnapshot = new Map<string, Message>();
@@ -78,7 +78,7 @@ export function useRealtime({
         for (const message of messages) {
           const previous = messageSnapshot.get(message.id);
           if (!previous) {
-            if (!initialized || new Date(message.created_at ?? 0).getTime() >= startupCutoff) {
+            if (new Date(message.created_at ?? 0).getTime() >= startupCutoff) {
               onMessageRef.current?.({
                 eventType: "INSERT",
                 new: message,
@@ -102,16 +102,21 @@ export function useRealtime({
 
         const conversations = (conversationsResult.data ?? []) as Conversation[];
         for (const conversation of conversations) {
+          const previous = conversationSnapshot.get(conversation.id);
           onConversationRef.current?.({
-            eventType: "UPDATE",
+            eventType: previous ? "UPDATE" : "INSERT",
             new: conversation,
-            old: {},
+            old: previous ?? {},
           });
+          conversationSnapshot.set(conversation.id, conversation);
           const updatedAt = (conversation as Conversation & { updated_at?: string }).updated_at;
           if (updatedAt && updatedAt > conversationCursor) conversationCursor = updatedAt;
         }
 
-        initialized = true;
+        const currentMessageIds = new Set(messages.map((message) => message.id));
+        for (const id of messageSnapshot.keys()) {
+          if (!currentMessageIds.has(id)) messageSnapshot.delete(id);
+        }
         setIsConnected(true);
       } catch (error) {
         console.error(`[useRealtime:${channelName}] polling failed:`, error);
