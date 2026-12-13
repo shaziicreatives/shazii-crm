@@ -2,7 +2,6 @@ import { auth } from "@/lib/neon/auth";
 
 export default auth.middleware({
   loginUrl: "/login",
-  basePath: "/api/auth",
   publicRoutes: [
     "/",
     "/login",
