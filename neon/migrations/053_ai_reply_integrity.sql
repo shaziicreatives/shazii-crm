@@ -15,7 +15,7 @@ RETURNS boolean AS $$
   SELECT EXISTS (SELECT 1 FROM claimed);
 $$ LANGUAGE sql SECURITY DEFINER SET search_path = public;
 
-REVOKE ALL ON FUNCTION public.claim_ai_reply_slot(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.claim_ai_reply_slot(UUID, INTEGER) FROM PUBLIC, anonymous, authenticated;
 
 CREATE OR REPLACE FUNCTION public.match_ai_knowledge_fts(
   p_account_id  uuid,
