@@ -1,33 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { fetchAllPages } from "@/lib/supabase/paged-query";
-import { applyUnreadChange, type UnreadChange } from "@/lib/inbox/unread-set";
 
-/**
- * Count of conversations with at least one unread inbound message for
- * the current user. Used by the sidebar to surface a green dot on the
- * Inbox nav entry when the user is elsewhere in the app.
- *
- * Lives on its own realtime channel (distinct from the inbox page's
- * "inbox-realtime") so both can coexist without sharing state.
- */
+/** Poll the account-scoped number of conversations with unread messages. */
 export function useTotalUnread(): number {
   const [total, setTotal] = useState(0);
-
-  const unreadIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const supabase = createClient();
     let cancelled = false;
+    let inFlight = false;
 
-    // Initial load. RLS scopes this to the signed-in user automatically —
-    // no explicit user_id filter needed here.
-    (async () => {
-      let rows: { id: string }[];
+    const load = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       try {
-        rows = await fetchAllPages<{ id: string }>((from, to) =>
+        const rows = await fetchAllPages<{ id: string }>((from, to) =>
           supabase
             .from("conversations")
             .select("id")
@@ -35,31 +25,19 @@ export function useTotalUnread(): number {
             .order("id")
             .range(from, to),
         );
-      } catch {
-        return;
+        if (!cancelled) setTotal(rows.length);
+      } catch (error) {
+        console.error("[useTotalUnread] poll failed:", error);
+      } finally {
+        inFlight = false;
       }
-      if (cancelled) return;
-      const unreadIds = unreadIdsRef.current;
-      for (const row of rows) unreadIds.add(row.id);
-      setTotal(unreadIds.size);
-    })();
+    };
 
-    const channel = supabase
-      .channel("total-unread-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
-          const unreadIds = unreadIdsRef.current;
-          applyUnreadChange(unreadIds, payload as unknown as UnreadChange);
-          setTotal(unreadIds.size);
-        },
-      )
-      .subscribe();
-
+    void load();
+    const interval = setInterval(() => void load(), 10_000);
     return () => {
       cancelled = true;
-      supabase.removeChannel(channel);
+      clearInterval(interval);
     };
   }, []);
 
