@@ -107,7 +107,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.set_member_role(UUID, account_role_enum) OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.set_member_role(UUID, account_role_enum) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.set_member_role(UUID, account_role_enum) TO authenticated;
 
@@ -200,7 +200,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.remove_account_member(UUID) OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.remove_account_member(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.remove_account_member(UUID) TO authenticated;
 
@@ -278,6 +278,6 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.transfer_account_ownership(UUID) OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.transfer_account_ownership(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.transfer_account_ownership(UUID) TO authenticated;
