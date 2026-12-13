@@ -120,7 +120,7 @@ export function ProfileForm() {
 
       // Upload a newly-staged image, if any.
       if (pendingAvatar) {
-        const uploaded = await uploadAccountMedia('avatars', pendingAvatar);
+        const uploaded = await uploadAccountMedia('avatars', pendingAvatar, user.id);
         nextAvatarUrl = uploaded.publicUrl;
       } else if (removeAvatar) {
         nextAvatarUrl = null;
