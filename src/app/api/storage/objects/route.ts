@@ -22,7 +22,7 @@ function allowedBucket(bucket: string): boolean {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await requireRole("viewer");
+    const ctx = await requireRole("agent");
     const form = await request.formData();
     const bucket = String(form.get("bucket") ?? "");
     const path = String(form.get("path") ?? "");
@@ -80,7 +80,7 @@ export async function GET(request: Request) {
     }
   } else {
     try {
-      const ctx = await requireRole("agent");
+      const ctx = await requireRole("viewer");
       if (!path.startsWith(`account-${ctx.accountId}/`)) {
         return new Response("Not found", { status: 404 });
       }
