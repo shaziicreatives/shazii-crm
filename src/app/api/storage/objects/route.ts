@@ -22,11 +22,12 @@ function allowedBucket(bucket: string): boolean {
 
 export async function POST(request: Request) {
   try {
+    const viewerContext = await requireRole("viewer");
     const form = await request.formData();
     const bucket = String(form.get("bucket") ?? "");
     const path = String(form.get("path") ?? "");
     const file = form.get("file");
-    const ctx = await requireRole(bucket === "avatars" ? "viewer" : "agent");
+    const ctx = bucket === "avatars" ? viewerContext : await requireRole("agent");
 
     if (!allowedBucket(bucket) || !validPath(path)) {
       return NextResponse.json({ error: "Invalid media destination." }, { status: 400 });
@@ -115,10 +116,11 @@ export async function GET(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
+    const viewerContext = await requireRole("viewer");
     const body = await request.json() as { bucket?: string; path?: string };
     const bucket = body.bucket ?? "";
     const path = body.path ?? "";
-    const ctx = await requireRole(bucket === "avatars" ? "viewer" : "agent");
+    const ctx = bucket === "avatars" ? viewerContext : await requireRole("agent");
 
     if (!allowedBucket(bucket) || !validPath(path)) {
       return NextResponse.json({ error: "Invalid media destination." }, { status: 400 });
