@@ -4,8 +4,8 @@ import { getT } from "@/lib/i18n/translate";
 const t = getT("LibErrors");
 
 /**
- * Shared media-upload helper for Supabase Storage buckets that use the
- * account-scoped path convention introduced in migration 020
+ * Shared media-upload helper for account-scoped Neon media storage that use the
+ * account-scoped path convention used by Neon media_objects
  * (`flow-media`) and reused by migration 023 (`chat-media`):
  *
  *   <bucket>/account-<account_id>/<timestamp>-<basename>.<ext>
