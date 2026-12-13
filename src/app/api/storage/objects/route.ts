@@ -22,7 +22,7 @@ function allowedBucket(bucket: string): boolean {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await requireRole("agent");
+    const ctx = await requireRole("viewer");
     const form = await request.formData();
     const bucket = String(form.get("bucket") ?? "");
     const path = String(form.get("path") ?? "");
