@@ -107,7 +107,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.merge_duplicate_contacts() OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.merge_duplicate_contacts() FROM PUBLIC;
 
 -- Collapse whatever duplicates exist right now.
