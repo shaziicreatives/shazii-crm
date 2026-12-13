@@ -22,11 +22,11 @@ function allowedBucket(bucket: string): boolean {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await requireRole("agent");
     const form = await request.formData();
     const bucket = String(form.get("bucket") ?? "");
     const path = String(form.get("path") ?? "");
     const file = form.get("file");
+    const ctx = await requireRole(bucket === "avatars" ? "viewer" : "agent");
 
     if (!allowedBucket(bucket) || !validPath(path)) {
       return NextResponse.json({ error: "Invalid media destination." }, { status: 400 });
@@ -34,10 +34,14 @@ export async function POST(request: Request) {
     if (!path.startsWith(`account-${ctx.accountId}/`)) {
       return NextResponse.json({ error: "Media path is outside your account." }, { status: 403 });
     }
+    if (bucket === "avatars" && !path.startsWith(`account-${ctx.accountId}/${ctx.userId}/`)) {
+      return NextResponse.json({ error: "Avatar path is outside your user folder." }, { status: 403 });
+    }
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "A file is required." }, { status: 400 });
     }
-    if (file.size <= 0 || file.size > MEDIA_MAX_BYTES) {
+    const maxBytes = bucket === "avatars" ? 2 * 1024 * 1024 : MEDIA_MAX_BYTES;
+    if (file.size <= 0 || file.size > maxBytes) {
       return NextResponse.json({ error: "Media must be between 1 byte and 16 MB." }, { status: 413 });
     }
 
@@ -111,16 +115,19 @@ export async function GET(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const ctx = await requireRole("agent");
     const body = await request.json() as { bucket?: string; path?: string };
     const bucket = body.bucket ?? "";
     const path = body.path ?? "";
+    const ctx = await requireRole(bucket === "avatars" ? "viewer" : "agent");
 
     if (!allowedBucket(bucket) || !validPath(path)) {
       return NextResponse.json({ error: "Invalid media destination." }, { status: 400 });
     }
     if (!path.startsWith(`account-${ctx.accountId}/`)) {
       return NextResponse.json({ error: "Media path is outside your account." }, { status: 403 });
+    }
+    if (bucket === "avatars" && !path.startsWith(`account-${ctx.accountId}/${ctx.userId}/`)) {
+      return NextResponse.json({ error: "Avatar path is outside your user folder." }, { status: 403 });
     }
 
     const result = await supabaseAdmin()
