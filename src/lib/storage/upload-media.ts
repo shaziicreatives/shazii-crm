@@ -121,18 +121,21 @@ export async function uploadAccountMedia(
   }
 
   const path = buildMediaPath(profile.account_id as string, file.name);
-  const { error: upErr } = await supabase.storage.from(bucket).upload(path, file, {
-    cacheControl: "3600",
-    upsert: false,
-    contentType: file.type,
+  const form = new FormData();
+  form.set("bucket", bucket);
+  form.set("path", path);
+  form.set("file", file);
+
+  const uploadResponse = await fetch("/api/storage/objects", {
+    method: "POST",
+    body: form,
   });
-  if (upErr) throw new Error(upErr.message);
+  const uploadResult = await uploadResponse.json().catch(() => ({}));
+  if (!uploadResponse.ok || !uploadResult.publicUrl) {
+    throw new Error(uploadResult.error || "Media upload failed.");
+  }
 
-  const {
-    data: { publicUrl },
-  } = supabase.storage.from(bucket).getPublicUrl(path);
-
-  return { publicUrl, path };
+  return { publicUrl: uploadResult.publicUrl as string, path };
 }
 
 /**
@@ -149,7 +152,13 @@ export async function deleteAccountMedia(
   bucket: string,
   path: string,
 ): Promise<void> {
-  const supabase = createClient();
-  const { error } = await supabase.storage.from(bucket).remove([path]);
-  if (error) throw new Error(error.message);
+  const response = await fetch("/api/storage/objects", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bucket, path }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || "Media delete failed.");
+  }
 }
