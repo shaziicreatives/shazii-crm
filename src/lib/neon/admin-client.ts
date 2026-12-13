@@ -258,7 +258,11 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
       const column = quoteIdentifier(filter.column);
       const op = filter.operator;
       if (op === "IN") {
-        const list = Array.isArray(filter.value) ? filter.value : [];
+        const list = Array.isArray(filter.value)
+          ? filter.value
+          : typeof filter.value === "string"
+            ? filter.value.replace(/^\(|\)$/g, "").split(",").map((v) => v.trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1")).filter(Boolean)
+            : [];
         if (list.length === 0) {
           conditions.push(filter.negate ? "TRUE" : "FALSE");
         } else {
@@ -283,7 +287,8 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
     }
 
     for (const expression of this.rawOr) {
-      const clauses = splitCsv(expression.replace(/^\(|\)$/g, "")).map((part) => {
+      const normalized = expression.trim().replace(/^\((.*)\)$/s, "$1");
+      const clauses = splitCsv(normalized).map((part) => {
         const match = part.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.(eq|neq|gt|gte|lt|lte|is|like|ilike)\.(.*)$/i);
         if (!match) throw new Error(`Unsupported PostgREST OR filter: ${part}`);
         const col = quoteIdentifier(match[1]);
