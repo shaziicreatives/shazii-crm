@@ -69,9 +69,20 @@ function LoginPageInner() {
       return;
     }
 
+    // Create the user's first CRM workspace on first sign-in.
+    // Existing users simply receive their existing account ID.
+    const { error: bootstrapError } = await supabase.rpc("bootstrap_account", {
+      p_full_name: null,
+    });
+    if (bootstrapError) {
+      setError(bootstrapError.message);
+      setLoading(false);
+      return;
+    }
+
     // Full-page navigation (not router.push) so the browser issues a
-    // fresh top-level request that carries the just-written Supabase
-    // auth cookies to the middleware gating /dashboard. A soft
+    // fresh top-level request that carries the just-written Neon Auth
+    // session cookie to the Neon Auth proxy gating /dashboard. A soft
     // client-side navigation can reach the protected route before the
     // server observes the new session, so the middleware bounces it
     // back to /login — which looks like the page "just refreshing"
