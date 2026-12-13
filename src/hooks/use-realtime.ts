@@ -3,7 +3,6 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Message, Conversation } from "@/types";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 
 interface RealtimeEvent<T> {
   eventType: "INSERT" | "UPDATE" | "DELETE";
@@ -18,22 +17,22 @@ interface UseRealtimeOptions {
   enabled?: boolean;
 }
 
+/**
+ * Neon-compatible live updates. The upstream app used Supabase Realtime;
+ * this deployment polls Neon Data API because database change streams
+ * have not been enabled. Messages are checked for inserts/status changes
+ * and conversations for updated_at changes.
+ */
 export function useRealtime({
   channelName,
   onMessageEvent,
   onConversationEvent,
   enabled = true,
 }: UseRealtimeOptions) {
-  const channelRef = useRef<RealtimeChannel | null>(null);
   const [isConnected, setIsConnected] = useState(false);
-
-  // Store latest callbacks in refs to avoid re-subscribing when the
-  // parent re-renders with fresh closures. Assigned inside an effect
-  // so the mutation doesn't happen during render (React 19's refs
-  // rule) — subscribers only read `.current` inside async Realtime
-  // callbacks, which always run after the render that updates it.
   const onMessageRef = useRef(onMessageEvent);
   const onConversationRef = useRef(onConversationEvent);
+
   useEffect(() => {
     onMessageRef.current = onMessageEvent;
     onConversationRef.current = onConversationEvent;
@@ -41,53 +40,99 @@ export function useRealtime({
 
   useEffect(() => {
     if (!enabled) return;
-
     const supabase = createClient();
+    let cancelled = false;
+    let inFlight = false;
+    let initialized = false;
+    const startupCutoff = Date.now() - 10_000;
+    let conversationCursor = new Date(startupCutoff).toISOString();
+    const messageSnapshot = new Map<string, Message>();
 
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "messages" },
-        (payload) => {
-          onMessageRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Message>["eventType"],
-            new: payload.new as Message,
-            old: payload.old as Partial<Message>,
-          });
+    const poll = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+        const [messagesResult, conversationsResult] = await Promise.all([
+          supabase
+            .from("messages")
+            .select("*")
+            .gte("created_at", cutoff)
+            .order("created_at", { ascending: true })
+            .limit(500),
+          supabase
+            .from("conversations")
+            .select("*")
+            .gt("updated_at", conversationCursor)
+            .order("updated_at", { ascending: true })
+            .limit(200),
+        ]);
+
+        if (cancelled) return;
+        if (messagesResult.error || conversationsResult.error) {
+          setIsConnected(false);
+          return;
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "conversations" },
-        (payload) => {
+
+        const messages = (messagesResult.data ?? []) as Message[];
+        for (const message of messages) {
+          const previous = messageSnapshot.get(message.id);
+          if (!previous) {
+            if (!initialized || new Date(message.created_at ?? 0).getTime() >= startupCutoff) {
+              onMessageRef.current?.({
+                eventType: "INSERT",
+                new: message,
+                old: {},
+              });
+            }
+          } else if (
+            previous.status !== message.status ||
+            previous.content_text !== message.content_text ||
+            previous.media_url !== message.media_url ||
+            previous.error_code !== message.error_code
+          ) {
+            onMessageRef.current?.({
+              eventType: "UPDATE",
+              new: message,
+              old: previous,
+            });
+          }
+          messageSnapshot.set(message.id, message);
+        }
+
+        const conversations = (conversationsResult.data ?? []) as Conversation[];
+        for (const conversation of conversations) {
           onConversationRef.current?.({
-            eventType: payload.eventType as RealtimeEvent<Conversation>["eventType"],
-            new: payload.new as Conversation,
-            old: payload.old as Partial<Conversation>,
+            eventType: "UPDATE",
+            new: conversation,
+            old: {},
           });
+          const updatedAt = (conversation as Conversation & { updated_at?: string }).updated_at;
+          if (updatedAt && updatedAt > conversationCursor) conversationCursor = updatedAt;
         }
-      )
-      .subscribe((status) => {
-        setIsConnected(status === "SUBSCRIBED");
-      });
 
-    channelRef.current = channel;
+        initialized = true;
+        setIsConnected(true);
+      } catch (error) {
+        console.error(`[useRealtime:${channelName}] polling failed:`, error);
+        setIsConnected(false);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const interval = setInterval(() => void poll(), 5_000);
 
     return () => {
-      supabase.removeChannel(channel);
-      channelRef.current = null;
+      cancelled = true;
+      clearInterval(interval);
       setIsConnected(false);
     };
   }, [channelName, enabled]);
 
   const unsubscribe = useCallback(() => {
-    if (channelRef.current) {
-      const supabase = createClient();
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
-      setIsConnected(false);
-    }
+    setIsConnected(false);
   }, []);
 
   return { isConnected, unsubscribe };
