@@ -431,10 +431,8 @@ export function MessageThread({
     }
   }, [conversationId, loadingOlder, messages, onOlderMessagesLoaded, t]);
 
-  // Reactions fetch — pulls the current state from the DB. Kept separate
-  // from the channel subscription below so a `resyncToken` bump just
-  // refetches the rows without also tearing down and rebuilding the
-  // realtime channel.
+  // Reactions are refreshed from Neon while this conversation is open.
+  // The upstream Supabase Realtime channel is replaced with a lightweight poll.
   useEffect(() => {
     if (!conversationId) {
       setReactions([]);
@@ -442,97 +440,47 @@ export function MessageThread({
     }
     const supabase = createClient();
     let cancelled = false;
+    let inFlight = false;
 
-    (async () => {
-      const { data, error } = await supabase
-        .from("message_reactions")
-        .select("*")
-        .eq("conversation_id", conversationId);
-      if (cancelled) return;
-      if (error) {
-        console.error("Failed to fetch reactions:", error);
-        return;
+    const loadReactions = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const { data, error } = await supabase
+          .from("message_reactions")
+          .select("*")
+          .eq("conversation_id", conversationId);
+        if (cancelled) return;
+        if (error) {
+          console.error("Failed to fetch reactions:", error);
+          return;
+        }
+        const serverRows = (data as MessageReaction[]) ?? [];
+        setReactions((previous) => {
+          const pendingTemps = previous.filter(
+            (row) =>
+              row.id.startsWith("temp-") &&
+              !serverRows.some(
+                (serverRow) =>
+                  serverRow.message_id === row.message_id &&
+                  serverRow.actor_type === row.actor_type &&
+                  serverRow.actor_id === row.actor_id,
+              ),
+          );
+          return [...serverRows, ...pendingTemps];
+        });
+      } finally {
+        inFlight = false;
       }
-      setReactions((data as MessageReaction[]) ?? []);
-    })();
+    };
 
+    void loadReactions();
+    const interval = setInterval(() => void loadReactions(), 5_000);
     return () => {
       cancelled = true;
+      clearInterval(interval);
     };
   }, [conversationId, resyncToken]);
-
-  // Reactions realtime subscription per conversation. Subscribing here
-  // (not at the page level) keeps the channel scoped to the visible
-  // conversation and avoids cross-conversation chatter on a busy inbox.
-  useEffect(() => {
-    if (!conversationId) return;
-    const supabase = createClient();
-
-    const channel = supabase
-      .channel(`reactions:${conversationId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "message_reactions",
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        (payload) => {
-          const row = payload.new as MessageReaction;
-          setReactions((prev) => {
-            if (prev.some((r) => r.id === row.id)) return prev;
-            // Swap any matching optimistic temp row for the real one so
-            // the pill doesn't double up after a successful POST.
-            const tempIdx = prev.findIndex(
-              (r) =>
-                r.id.startsWith("temp-") &&
-                r.message_id === row.message_id &&
-                r.actor_type === row.actor_type &&
-                r.actor_id === row.actor_id,
-            );
-            if (tempIdx >= 0) {
-              const copy = prev.slice();
-              copy[tempIdx] = row;
-              return copy;
-            }
-            return [...prev, row];
-          });
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "message_reactions",
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        (payload) => {
-          const row = payload.new as MessageReaction;
-          setReactions((prev) => prev.map((r) => (r.id === row.id ? row : r)));
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "DELETE",
-          schema: "public",
-          table: "message_reactions",
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        (payload) => {
-          const old = payload.old as Partial<MessageReaction>;
-          if (!old?.id) return;
-          setReactions((prev) => prev.filter((r) => r.id !== old.id));
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [conversationId]);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
@@ -544,7 +492,7 @@ export function MessageThread({
   // surfaces on the active conversation — covers both (a) opening a
   // conversation that had unread messages and (b) new messages arriving
   // while the user is already viewing the thread (webhook server-bumps
-  // unread_count to N+1; the realtime UPDATE propagates it into the
+  // unread_count to N+1; the polling refresh propagates it into the
   // client, which re-runs this effect and flips it back to 0).
   //
   // Guarding on hasUnread prevents the eq-update loop: once unread_count
