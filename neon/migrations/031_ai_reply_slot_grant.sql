@@ -24,4 +24,3 @@
 -- Idempotent — GRANT is a no-op when the privilege already exists.
 -- ============================================================
 
-GRANT EXECUTE ON FUNCTION public.claim_ai_reply_slot(uuid, integer);
