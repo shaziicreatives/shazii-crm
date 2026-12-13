@@ -1,0 +1,36 @@
+name: Refresh lockfile and typecheck
+on:
+  push:
+    branches: [shazii-customization]
+    paths:
+      - package.json
+      - .github/workflows/neon-lock-refresh.yml
+jobs:
+  install-and-check:
+    if: ${{ !contains(github.event.head_commit.message, '[lock-refresh]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: shazii-customization
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Refresh package lock
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Commit updated lockfile
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: refresh Neon dependency lock [lock-refresh]"
+            git push origin shazii-customization
+          fi
