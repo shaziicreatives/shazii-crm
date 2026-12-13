@@ -25,7 +25,7 @@ This branch keeps the upstream Supabase migrations under `supabase/migrations` a
 
 - 37 public tables
 - RLS enabled on all 37 public tables
-- 163 public functions
+- 164 public functions
 - Neon Auth and Data API are active
 
 This is a migration checkpoint, not a claim that the complete app is deployed. Finish the remaining server-admin, media-storage, and realtime adapters, then run the full build and end-to-end auth/webhook tests before deployment.
