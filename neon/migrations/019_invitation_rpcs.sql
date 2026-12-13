@@ -86,7 +86,7 @@ REVOKE ALL ON FUNCTION public.peek_invitation(TEXT) FROM PUBLIC;
 -- `anon` so the /join/<token> page can call this before the user
 -- signs in; `authenticated` so the same page works when already
 -- signed in (e.g. existing user clicks a forwarded link).
-GRANT EXECUTE ON FUNCTION public.peek_invitation(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.peek_invitation(TEXT) TO anonymous, authenticated;
 
 -- ============================================================
 -- redeem_invitation(p_token_hash text)
