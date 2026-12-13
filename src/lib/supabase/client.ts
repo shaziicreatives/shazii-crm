@@ -1,18 +1,21 @@
-import { createBrowserClient } from '@supabase/ssr'
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { createClient as createNeonClient } from "@neon/neon-js/supabase";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Singleton instance — one client shared across the whole browser session.
-// Creating multiple clients causes auth-lock contention ("Lock was released
-// because another request stole it") and intermittent fetch failures.
-let browserClient: SupabaseClient | undefined
+// One Neon client shared across the browser session.
+let browserClient: SupabaseClient | undefined;
 
-export function createClient() {
-  if (browserClient) return browserClient
+export function createClient(): SupabaseClient {
+  if (browserClient) return browserClient;
 
-  browserClient = createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  )
+  const authUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/auth`
+      : process.env.NEXT_PUBLIC_NEON_AUTH_URL!;
 
-  return browserClient
+  browserClient = createNeonClient({
+    auth: { url: authUrl },
+    dataApi: { url: process.env.NEXT_PUBLIC_NEON_DATA_API_URL! },
+  }) as unknown as SupabaseClient;
+
+  return browserClient;
 }
