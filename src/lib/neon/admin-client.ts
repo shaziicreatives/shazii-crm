@@ -287,7 +287,7 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
     }
 
     for (const expression of this.rawOr) {
-      const normalized = expression.trim().replace(/^\((.*)\)$/s, "$1");
+      const normalized = expression.trim().replace(/^\(([\s\S]*)\)$/, "$1");
       const clauses = splitCsv(normalized).map((part) => {
         const match = part.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\.(eq|neq|gt|gte|lt|lte|is|like|ilike)\.(.*)$/i);
         if (!match) throw new Error(`Unsupported PostgREST OR filter: ${part}`);
