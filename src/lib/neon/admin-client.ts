@@ -184,6 +184,9 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
     if (op === "is" && (value === null || value === "null")) {
       return this.addFilter(column, "IS NOT NULL", null);
     }
+    if (op === "is" && value === "not.null") {
+      return this.addFilter(column, "IS NULL", null);
+    }
     if (op === "in") {
       this.filters.push({ column, operator: "IN", value, negate: true });
       return this;
@@ -192,7 +195,8 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
       eq: "<>", neq: "=", gt: "<=", gte: "<", lt: ">=", lte: ">",
       like: "NOT LIKE", ilike: "NOT ILIKE",
     };
-    return this.addFilter(column, mapped[op] ?? "NOT " + operator.toUpperCase(), value);
+    if (!mapped[op]) throw new Error(`Unsupported NOT filter operator: ${operator}`);
+    return this.addFilter(column, mapped[op], value);
   }
 
   contains(column: string, value: unknown): this {
@@ -215,7 +219,16 @@ class NeonQueryBuilder implements PromiseLike<QueryResult> {
       eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=",
       like: "LIKE", ilike: "ILIKE", is: "IS",
     };
-    return this.addFilter(column, map[operator] ?? operator.toUpperCase(), value);
+    if (operator.toLowerCase() === "in") {
+      const values = Array.isArray(value)
+        ? value
+        : typeof value === "string"
+          ? value.replace(/^\\(|\\)$/g, "").split(",").map((v) => v.trim().replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1")).filter(Boolean)
+          : [];
+      return this.in(column, values);
+    }
+    if (!map[operator.toLowerCase()]) throw new Error(`Unsupported filter operator: ${operator}`);
+    return this.addFilter(column, map[operator.toLowerCase()], value);
   }
 
   or(expression: string): this {
