@@ -9,8 +9,13 @@ This branch keeps the upstream Supabase migrations under `supabase/migrations` a
 - Branch: `main`
 - Neon Auth: Managed Better Auth
 - Neon Data API: enabled for `public`
-- PostgreSQL RLS: enabled on all 37 public tables at the initial migration checkpoint
+- PostgreSQL RLS: enabled on all 38 public tables at the initial migration checkpoint
 - Neon Object Storage buckets: `avatars` (private), `flow-media` (public read), `chat-media` (public read), and `crm-uploads` (private)
+
+## Media storage
+
+- `media_objects` stores account-scoped media as base64 in Neon Postgres for the initial demo. Upload/delete operations go through authenticated server routes; public chat/flow media URLs are HMAC-signed. The 16 MB limit is enforced server-side.
+- Neon Object Storage buckets are provisioned as a future migration target; no S3 credentials are needed for the current database-backed media adapter.
 
 ## Compatibility decisions
 
@@ -24,8 +29,8 @@ This branch keeps the upstream Supabase migrations under `supabase/migrations` a
 ## Current database checkpoint
 
 - 37 public tables
-- RLS enabled on all 37 public tables
-- 164 public functions
+- RLS enabled on all 38 public tables
+- 165 public functions
 - Neon Auth and Data API are active
 
-This is a migration checkpoint, not a claim that the complete app is deployed. Finish the remaining server-admin, media-storage, and realtime adapters, then run the full build and end-to-end auth/webhook tests before deployment.
+This is a migration checkpoint, not a claim that the complete app is deployed. Finish the remaining server-admin, remaining server-admin, media, and realtime tests, then run the full build and end-to-end auth/webhook tests before deployment.
