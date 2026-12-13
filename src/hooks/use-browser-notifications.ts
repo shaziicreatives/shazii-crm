@@ -37,13 +37,9 @@ export function useBrowserNotifyPref(): boolean {
  * per signed-in dashboard tab (the dashboard shell does this via
  * <BrowserNotificationsListener />) so alerts fire on any page.
  *
- * Listens for realtime INSERTs on `messages` — RLS scopes the stream to
- * the caller's account, same as useTotalUnread / useRealtime. Only
- * live events are considered: there is no initial fetch, so an existing
- * backlog never produces a burst of alerts on page load.
- *
- * Own channel name so it coexists with the inbox page's subscription
- * and the sidebar's unread counters.
+ * Polls the Neon Data API for newly created `messages` rows. RLS scopes
+ * results to the caller's account. A short startup cursor avoids replaying
+ * the full message backlog when the dashboard opens.
  *
  * Fires only while a dashboard tab is open — there is no service worker
  * or Web Push here, so a closed browser stays quiet.
@@ -53,7 +49,7 @@ export function useBrowserNotifications(): void {
   const router = useRouter();
   const t = useTranslations("Settings.browserNotifications.labels");
 
-  // Translated labels, read inside the async Realtime callback. Kept in
+  // Translated labels, read inside the async polling callback. Kept in
   // a ref (assigned in an effect, not during render) so a locale change
   // doesn't tear down and re-open the channel.
   const labelsRef = useRef<NotificationLabels>(DEFAULT_NOTIFICATION_LABELS);
@@ -119,17 +115,30 @@ export function useBrowserNotifications(): void {
       }
     };
 
-    const channel = supabase
-      .channel("browser-notifications")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "messages" },
-        (payload) => {
-          // Re-check every time: the user can revoke permission in the
-          // browser without the preference flipping.
-          if (getNotificationPermission() !== "granted") return;
-          const msg = payload.new as Message;
-          const shouldNotify = shouldNotifyForMessage(msg, {
+    let cursor = new Date(Date.now() - 2_000).toISOString();
+    let inFlight = false;
+
+    const poll = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const { data, error } = await supabase
+          .from("messages")
+          .select("*")
+          .gt("created_at", cursor)
+          .order("created_at", { ascending: true })
+          .limit(100);
+
+        if (error) {
+          console.error("[useBrowserNotifications] poll failed:", error.message);
+          return;
+        }
+
+        for (const row of (data ?? []) as Message[]) {
+          if (row.created_at && row.created_at > cursor) cursor = row.created_at;
+          if (getNotificationPermission() !== "granted") continue;
+
+          const shouldNotify = shouldNotifyForMessage(row, {
             documentVisible: document.visibilityState === "visible",
             viewingConversationId: viewedConversationFromLocation(
               window.location.pathname,
@@ -137,15 +146,19 @@ export function useBrowserNotifications(): void {
             ),
             seen: seenRef.current,
           });
-          if (!shouldNotify) return;
-          void notify(msg);
-        },
-      )
-      .subscribe();
+          if (shouldNotify) void notify(row);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const interval = setInterval(() => void poll(), 5_000);
 
     return () => {
       cancelled = true;
-      supabase.removeChannel(channel);
+      clearInterval(interval);
     };
   }, [enabled, router]);
 }
