@@ -4,20 +4,11 @@ import { getT } from "@/lib/i18n/translate";
 const t = getT("LibErrors");
 
 /**
- * Shared media-upload helper for account-scoped Neon media storage that use the
- * account-scoped path convention used by Neon media_objects
- * (`flow-media`) and reused by migration 023 (`chat-media`):
- *
- *   <bucket>/account-<account_id>/<timestamp>-<basename>.<ext>
- *
- * The first path segment (`account-<uuid>`) is what the bucket's RLS
- * write policies match on, so every caller MUST go through here rather
- * than hand-rolling a path — a mismatched segment is silently rejected
- * by RLS. Both the Flows builder (`node-config-form`) and the inbox
- * composer call this so the logic lives in exactly one place.
+ * Shared upload helper for Neon Postgres media_objects. Every object path
+ * begins with account-<account_id>; avatar paths add the signed-in user ID.
+ * The API route enforces account membership and role before storing bytes.
  */
 
-/** 16 MB — matches the `file_size_limit` on both buckets (migrations 016/020/023). */
 export const MEDIA_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
@@ -38,7 +29,7 @@ export const MEDIA_MAX_BYTES_BY_KIND = {
 
 /**
  * Build the account-scoped object path for an upload. Pure + exported so
- * it can be unit-tested without a Supabase client.
+ * it can be unit-tested without a backend client.
  *
  * - `basename` is stripped of its extension, lower-cased non-safe chars
  *   are collapsed to `_`, and it's capped at 40 chars (falls back to
@@ -52,9 +43,7 @@ export const MEDIA_MAX_BYTES_BY_KIND = {
  * mirror-inbound-media`) keys on Meta's media id so a redelivered
  * webhook rewrites one object instead of orphaning a second copy.
  *
- * `subfolder` inserts one level below `account-<id>`. The bucket's RLS
- * write policies only match the FIRST path segment (migrations 020/023),
- * so nesting below it is free.
+ * `subfolder` inserts one level below `account-<id>`. The Neon media API checks the account prefix and, for avatars, the user subfolder.
  */
 export function buildMediaPath(
   accountId: string,
