@@ -1002,7 +1002,7 @@ async function parseMessageContent(
 
       if (mirror) {
         const mirrored = await mirrorInboundMedia({
-          storage: supabaseAdmin().storage,
+          storage: neonMediaStorage,
           accountId: mirror.accountId,
           mediaId,
           downloadUrl: info.url,
