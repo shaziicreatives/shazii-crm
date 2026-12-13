@@ -1,4 +1,4 @@
-name: Refresh lockfile and typecheck
+name: Refresh Neon lockfile, typecheck and tests
 on:
   push:
     branches: [shazii-customization]
