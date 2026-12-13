@@ -33,7 +33,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.replace_flow_graph(UUID, JSONB, JSONB) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.replace_flow_graph(UUID, JSONB, JSONB) FROM PUBLIC, anonymous;
 GRANT EXECUTE ON FUNCTION public.replace_flow_graph(UUID, JSONB, JSONB) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.list_timed_out_flow_runs(
@@ -65,7 +65,7 @@ AS $$
   LIMIT GREATEST(p_limit, 0);
 $$;
 
-REVOKE ALL ON FUNCTION public.list_timed_out_flow_runs(TIMESTAMPTZ, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.list_timed_out_flow_runs(TIMESTAMPTZ, INTEGER) FROM PUBLIC, anonymousymous, authenticated;
 
 CREATE OR REPLACE FUNCTION public.acquire_broadcast_delivery_lease(
   p_broadcast_id UUID
@@ -88,7 +88,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.acquire_broadcast_delivery_lease(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.acquire_broadcast_delivery_lease(UUID) FROM PUBLIC, anonymous;
 GRANT EXECUTE ON FUNCTION public.acquire_broadcast_delivery_lease(UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.renew_broadcast_delivery_lease(
@@ -112,7 +112,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.renew_broadcast_delivery_lease(UUID, TIMESTAMPTZ) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.renew_broadcast_delivery_lease(UUID, TIMESTAMPTZ) FROM PUBLIC, anonymous;
 GRANT EXECUTE ON FUNCTION public.renew_broadcast_delivery_lease(UUID, TIMESTAMPTZ) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.broadcast_delivery_in_flight(
@@ -130,5 +130,5 @@ AS $$
   ), FALSE)
 $$;
 
-REVOKE ALL ON FUNCTION public.broadcast_delivery_in_flight(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.broadcast_delivery_in_flight(UUID) FROM PUBLIC, anonymous;
 GRANT EXECUTE ON FUNCTION public.broadcast_delivery_in_flight(UUID) TO authenticated;
