@@ -107,7 +107,7 @@ END;
 $$;
 
 
-REVOKE ALL ON FUNCTION public.track_conversation_message_times() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.track_conversation_message_times() FROM PUBLIC, anonymous, authenticated;
 
 DROP TRIGGER IF EXISTS messages_track_conversation_times ON messages;
 CREATE TRIGGER messages_track_conversation_times
@@ -642,5 +642,5 @@ END;
 $$;
 
 
-REVOKE ALL ON FUNCTION public.dashboard_overview(INTEGER, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.dashboard_overview(INTEGER, TEXT) FROM PUBLIC, anonymous;
 GRANT EXECUTE ON FUNCTION public.dashboard_overview(INTEGER, TEXT) TO authenticated;
