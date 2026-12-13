@@ -19,7 +19,7 @@
 //     return toApiErrorResponse(err);   // maps ApiError → envelope
 //   }
 //
-// Why a service-role client: an API caller has no Supabase session,
+// Why the server-only Neon SQL client: an API caller has no Supabase session,
 // so there's no `auth.uid()` for RLS to match. The key lookup itself
 // establishes the account; from there every downstream query MUST be
 // explicitly filtered by `ctx.accountId` (the same discipline the
@@ -39,7 +39,7 @@ import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 export interface ApiKeyContext {
   /** Discriminant — lets shared logic tell key auth from cookie auth. */
   authType: 'api_key';
-  /** Service-role Supabase client. RLS-bypassing; scope by accountId. */
+  /** Server-only Neon SQL admin client. RLS-bypassing; scope by accountId. */
   supabase: SupabaseClient;
   /** The account this key belongs to. */
   accountId: string;
