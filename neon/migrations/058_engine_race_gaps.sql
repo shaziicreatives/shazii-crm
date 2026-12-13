@@ -65,7 +65,7 @@ AS $$
   LIMIT GREATEST(p_limit, 0);
 $$;
 
-REVOKE ALL ON FUNCTION public.list_timed_out_flow_runs(TIMESTAMPTZ, INTEGER) FROM PUBLIC, anonymousymous, authenticated;
+REVOKE ALL ON FUNCTION public.list_timed_out_flow_runs(TIMESTAMPTZ, INTEGER) FROM PUBLIC, anonymous, authenticated;
 
 CREATE OR REPLACE FUNCTION public.acquire_broadcast_delivery_lease(
   p_broadcast_id UUID
