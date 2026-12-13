@@ -22,7 +22,7 @@ This branch keeps the upstream Supabase migrations under `supabase/migrations` a
 1. User IDs remain UUIDs. The app profile table stores `user_id` without a foreign key to the managed `neon_auth.user` table because Neon owns that schema and restricts direct FK references. Neon Auth JWT identity is read through `auth.uid()`.
 2. `neon/migrations/061_neon_auth_bootstrap.sql` adds `bootstrap_account()`. The signed-in user can create their own first CRM account/profile; repeated calls return the existing account.
 3. Supabase Storage policies and `storage.objects` SQL are not copied. Media buckets are provisioned in Neon Object Storage; application uploads must use server-generated S3 presigned URLs and account-scoped object keys.
-4. Supabase Realtime publication statements are not copied. Live inbox/presence updates still need a Neon Realtime integration or a polling fallback before the full app is considered complete.
+4. Supabase Realtime publication statements are not copied. Inbox messages/statuses, presence, unread counters, and browser notifications now use Neon Data API polling (5–15 second intervals); Neon Realtime can be added later to reduce latency.
 5. Supabase `service_role` grants are not copied because Neon Data API does not provide that role. Internal definer RPCs are revoked from public/authenticated Data API roles; privileged webhook/engine operations must use a server-only direct PostgreSQL connection or explicitly scoped server RPCs.
 6. The old Supabase migration directory is retained as upstream reference. Do not run it against Neon.
 
