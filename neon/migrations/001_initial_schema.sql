@@ -12,7 +12,7 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ============================================================
 CREATE TABLE IF NOT EXISTS profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
   avatar_url TEXT,
@@ -35,7 +35,7 @@ CREATE POLICY "Users can insert own profile" ON profiles FOR INSERT WITH CHECK (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS contacts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   phone TEXT NOT NULL,
   name TEXT,
   email TEXT,
@@ -57,7 +57,7 @@ CREATE POLICY "Users can manage own contacts" ON contacts FOR ALL USING (auth.ui
 -- ============================================================
 CREATE TABLE IF NOT EXISTS tags (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   name TEXT NOT NULL,
   color TEXT NOT NULL DEFAULT '#3b82f6',
   created_at TIMESTAMPTZ DEFAULT NOW()
@@ -91,7 +91,7 @@ CREATE POLICY "Users can manage contact tags" ON contact_tags FOR ALL
 -- ============================================================
 CREATE TABLE IF NOT EXISTS custom_fields (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   field_name TEXT NOT NULL,
   field_type TEXT NOT NULL DEFAULT 'text',
   field_options JSONB,
@@ -125,7 +125,7 @@ CREATE POLICY "Users can manage custom values" ON contact_custom_values FOR ALL
 CREATE TABLE IF NOT EXISTS contact_notes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   note_text TEXT NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -139,7 +139,7 @@ CREATE POLICY "Users can manage own notes" ON contact_notes FOR ALL USING (auth.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   contact_id UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'pending', 'closed')),
   assigned_agent_id UUID,
@@ -189,7 +189,7 @@ CREATE POLICY "Service role can insert messages" ON messages FOR INSERT WITH CHE
 -- ============================================================
 CREATE TABLE IF NOT EXISTS whatsapp_config (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   phone_number_id TEXT NOT NULL,
   waba_id TEXT,
   access_token TEXT NOT NULL,
@@ -210,7 +210,7 @@ CREATE POLICY "Users can manage own config" ON whatsapp_config FOR ALL USING (au
 -- ============================================================
 CREATE TABLE IF NOT EXISTS message_templates (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   name TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'Marketing' CHECK (category IN ('Marketing', 'Utility', 'Authentication')),
   language TEXT DEFAULT 'en_US',
@@ -233,7 +233,7 @@ CREATE POLICY "Users can manage own templates" ON message_templates FOR ALL USIN
 -- ============================================================
 CREATE TABLE IF NOT EXISTS pipelines (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   name TEXT NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -266,7 +266,7 @@ CREATE POLICY "Users can manage pipeline stages" ON pipeline_stages FOR ALL
 -- ============================================================
 CREATE TABLE IF NOT EXISTS deals (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   pipeline_id UUID NOT NULL REFERENCES pipelines(id) ON DELETE CASCADE,
   stage_id UUID NOT NULL REFERENCES pipeline_stages(id),
   contact_id UUID NOT NULL REFERENCES contacts(id),
@@ -293,7 +293,7 @@ CREATE POLICY "Users can manage own deals" ON deals FOR ALL USING (auth.uid() = 
 -- ============================================================
 CREATE TABLE IF NOT EXISTS broadcasts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
   name TEXT NOT NULL,
   template_name TEXT NOT NULL,
   template_language TEXT NOT NULL DEFAULT 'en_US',
@@ -366,39 +366,4 @@ CREATE TRIGGER set_updated_at BEFORE UPDATE ON message_templates FOR EACH ROW EX
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON deals FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON broadcasts FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- ============================================================
--- AUTO-CREATE PROFILE ON USER SIGNUP
--- Uses SECURITY DEFINER with owner=postgres (bypasses RLS).
--- EXCEPTION block ensures signup still succeeds even if profile
--- insert fails — profile can be created later if needed.
--- ============================================================
-DROP TRIGGER IF EXISTS on_auth_user_created ON neon_auth."user";
-DROP FUNCTION IF EXISTS public.handle_new_user();
-
-CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  INSERT INTO public.profiles (user_id, full_name, email)
-  VALUES (
-    NEW.id,
-    COALESCE(NEW.name, ''),
-    NEW.email
-  );
-  RETURN NEW;
-EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'Failed to create profile for user %: %', NEW.id, SQLERRM;
-  RETURN NEW;
-END;
-$$;
-
-
-
-CREATE TRIGGER on_auth_user_created
-  AFTER INSERT ON neon_auth."user"
-  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-
--- Neon Realtime is provisioned separately; no Neon publication is assumed.
+-- Neon Auth owns its managed user table; app profile creation is handled by the signup flow.
