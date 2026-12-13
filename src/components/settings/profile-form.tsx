@@ -140,9 +140,8 @@ export function ProfileForm() {
 
       // Email change goes through Neon Auth, which emails a
       // confirmation to both the old and new addresses. We don't
-      // touch profiles.email — Neon Auth will sync the change there
-      // after the user clicks the link (handled by the handle_new_user
-      // trigger pattern in production deployments).
+      // touch profiles.email — Neon Auth syncs the verified email to profiles when the
+      // /auth/callback route runs sync_profile_email().
       let emailSent = false;
       if (trimmedEmail.toLowerCase() !== profile.email.toLowerCase()) {
         const { error: emailError } = await supabase.auth.updateUser({
