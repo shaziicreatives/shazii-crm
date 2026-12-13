@@ -234,6 +234,26 @@ vi.mock('@/lib/neon/admin-client', () => ({
   }),
 }))
 
+vi.mock('@/lib/neon/storage', () => ({
+  neonMediaStorage: {
+    from(bucket: string) {
+      return {
+        upload: (
+          path: string,
+          _body: unknown,
+          options: { contentType?: string },
+        ) => {
+          h.state.storageUploads.push({ bucket, path, options });
+          return Promise.resolve({ error: h.state.storageUploadError });
+        },
+        getPublicUrl: (path: string) => ({
+          data: { publicUrl: `https://cdn.test/${bucket}/${path}` },
+        }),
+      };
+    },
+  },
+}));
+
 vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: () => 'plain-token',
   encrypt: (v: string) => v,
