@@ -83,8 +83,11 @@ function LoginPageInner() {
       }
 
       setLoginStep("bootstrap");
+      const bootstrapRequest = supabase
+        .rpc("bootstrap_account", { p_full_name: null })
+        .then((result) => result);
       const { error: bootstrapError } = await withTimeout(
-        supabase.rpc("bootstrap_account", { p_full_name: null }),
+        bootstrapRequest,
         15000,
         "You are signed in, but your workspace is taking too long to load. Please try again.",
       );
