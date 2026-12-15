@@ -49,7 +49,7 @@ function LoginPageInner() {
     setLoading(true);
 
     const { error } = await supabase.auth.signInWithPassword({
-      email: username.trim().toLowerCase() === "shawaiz" ? "Imat2025maths2829@gmail.com" : "",
+      email: username.trim().toLowerCase() === "shawaiz" ? "imat2025maths2829@gmail.com" : username.trim(),
       password,
     });
 
