@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MessageSquare, CheckCircle, ArrowLeft } from "lucide-react";
 
-const ACCOUNT_EMAIL = "imat2025maths2829@gmail.com";
+const ACCOUNT_EMAIL = "imat2025maths@gmail.com";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState(ACCOUNT_EMAIL);
