@@ -37,7 +37,7 @@ function LoginPageInner() {
         ? t("linkInvalid")
         : null;
 
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,7 +49,7 @@ function LoginPageInner() {
     setLoading(true);
 
     const { error } = await supabase.auth.signInWithPassword({
-      email: username.trim().toLowerCase() === "shawaiz" ? "imat2025maths2829@gmail.com" : username.trim(),
+      email: email.trim().toLowerCase(),
       password,
     });
 
@@ -106,16 +106,16 @@ function LoginPageInner() {
             )}
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="username" className="text-muted-foreground">
-                Username
+              <Label htmlFor="email" className="text-muted-foreground">
+                Email
               </Label>
               <Input
-                id="username"
-                type="text"
-                autoComplete="username"
-                placeholder="Enter your username or email"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                id="email"
+                type="email"
+                autoComplete="email"
+                placeholder="Enter your email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
                 className="border-border bg-muted text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-primary/20"
               />
