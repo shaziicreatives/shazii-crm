@@ -17,6 +17,22 @@ import {
 } from "@/components/ui/card";
 import { MessageSquare, UsersRound } from "lucide-react";
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={null}>
@@ -41,37 +57,57 @@ function LoginPageInner() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loginStep, setLoginStep] = useState<"auth" | "bootstrap">("auth");
   const supabase = createClient();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setLoading(true);
+    setLoginStep("auth");
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password,
-    });
+    try {
+      const { error: signInError } = await withTimeout(
+        supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        }),
+        25000,
+        "Login request timed out. Please check your internet connection and try again.",
+      );
 
-    if (error) {
-      setError(error.message);
+      if (signInError) {
+        setError(signInError.message);
+        return;
+      }
+
+      setLoginStep("bootstrap");
+      const { error: bootstrapError } = await withTimeout(
+        supabase.rpc("bootstrap_account", { p_full_name: null }),
+        15000,
+        "You are signed in, but your workspace is taking too long to load. Please try again.",
+      );
+
+      if (bootstrapError) {
+        setError(bootstrapError.message);
+        return;
+      }
+
+      const destination = inviteToken
+        ? `/join/${encodeURIComponent(inviteToken)}`
+        : "/dashboard";
+      window.location.href = destination;
+    } catch (err) {
+      console.error("[Login] sign-in flow failed:", err);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Login could not be completed. Please try again.",
+      );
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const { error: bootstrapError } = await supabase.rpc("bootstrap_account", {
-      p_full_name: null,
-    });
-    if (bootstrapError) {
-      setError(bootstrapError.message);
-      setLoading(false);
-      return;
-    }
-
-    const destination = inviteToken
-      ? `/join/${encodeURIComponent(inviteToken)}`
-      : "/dashboard";
-    window.location.href = destination;
   };
 
   return (
@@ -86,10 +122,10 @@ function LoginPageInner() {
             )}
           </div>
           <CardTitle className="text-xl text-foreground">
-            {inviteToken ? t('titleAccept') : "Creative Clans CRM"}
+            {inviteToken ? t("titleAccept") : "Creative Clans CRM"}
           </CardTitle>
           <CardDescription className="text-muted-foreground">
-            {inviteToken ? t('descAccept') : "Sign in to your CRM workspace"}
+            {inviteToken ? t("descAccept") : "Sign in to your CRM workspace"}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -123,12 +159,12 @@ function LoginPageInner() {
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="password" className="text-muted-foreground">
-                {t('passwordLabel')}
+                {t("passwordLabel")}
               </Label>
               <Input
                 id="password"
                 type="password"
-                placeholder={t('passwordPlaceholder')}
+                placeholder={t("passwordPlaceholder")}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -138,7 +174,7 @@ function LoginPageInner() {
                 href="/forgot-password"
                 className="self-end text-sm text-primary hover:text-primary/80"
               >
-                {t('forgotPassword')}
+                {t("forgotPassword")}
               </Link>
             </div>
 
@@ -147,7 +183,11 @@ function LoginPageInner() {
               disabled={loading}
               className="mt-2 h-10 w-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {loading ? t('signingIn') : t('signIn')}
+              {loading
+                ? loginStep === "bootstrap"
+                  ? "Preparing workspace..."
+                  : t("signingIn")
+                : t("signIn")}
             </Button>
           </form>
         </CardContent>
