@@ -83,9 +83,9 @@ function LoginPageInner() {
       }
 
       setLoginStep("bootstrap");
-      const bootstrapRequest = supabase
-        .rpc("bootstrap_account", { p_full_name: null })
-        .then((result) => result);
+      const bootstrapRequest = Promise.resolve(
+        supabase.rpc("bootstrap_account", { p_full_name: null }),
+      );
       const { error: bootstrapError } = await withTimeout(
         bootstrapRequest,
         15000,
