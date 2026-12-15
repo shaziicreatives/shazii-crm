@@ -21,7 +21,8 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
     try {
-      const response = await fetch("/api/auth/email-otp/request-password-reset", {
+      // Neon Managed Auth's Email OTP password-reset endpoint.
+      const response = await fetch("/api/auth/forget-password/email-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim().toLowerCase() }),
