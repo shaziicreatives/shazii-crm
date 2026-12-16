@@ -83,17 +83,23 @@ function LoginPageInner() {
       }
 
       setLoginStep("bootstrap");
-      const bootstrapRequest = Promise.resolve(
-        supabase.rpc("bootstrap_account", { p_full_name: null }),
-      );
-      const { error: bootstrapError } = await withTimeout(
-        bootstrapRequest,
-        15000,
+      const bootstrapResponse = await withTimeout(
+        fetch("/api/account/bootstrap", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+        }),
+        20000,
         "You are signed in, but your workspace is taking too long to load. Please try again.",
       );
+      const bootstrapResult = await bootstrapResponse.json().catch(() => ({}));
 
-      if (bootstrapError) {
-        setError(bootstrapError.message);
+      if (!bootstrapResponse.ok) {
+        setError(
+          bootstrapResult.error ||
+            "You are signed in, but your workspace could not be prepared. Please try again.",
+        );
         return;
       }
 
