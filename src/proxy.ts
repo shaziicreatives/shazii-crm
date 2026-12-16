@@ -10,7 +10,12 @@ export default auth.middleware({
     "/reset-password",
     "/auth/callback",
     "/join",
-    "/api",
+    // Public machine-to-machine endpoints authenticate independently:
+    // Meta verifies its webhook token/signature, cron checks its secret,
+    // and the versioned API checks its own API keys.
+    "/api/whatsapp/webhook",
+    "/api/automations/cron",
+    "/api/v1",
   ],
 });
 
