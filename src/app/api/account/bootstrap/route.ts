@@ -22,7 +22,8 @@ export async function POST() {
       );
     }
 
-    const dataApiUrl = process.env.NEON_DATA_API_URL;
+    const dataApiUrl =
+      process.env.NEON_DATA_API_URL || process.env.NEXT_PUBLIC_NEON_DATA_API_URL;
     if (!dataApiUrl) {
       console.error("[Account bootstrap] NEON_DATA_API_URL is not configured.");
       return Response.json(
