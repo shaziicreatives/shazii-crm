@@ -12,7 +12,11 @@ export async function POST() {
 
     // Better Auth's session cookie is opaque. The Data API requires the
     // signed JWT returned by Neon Auth's /token endpoint.
-    const { data: tokenData, error: tokenError } = await auth.token();
+    const getSignedToken = auth.token as unknown as () => Promise<{
+      data: { token: string } | null;
+      error?: unknown;
+    }>;
+    const { data: tokenData, error: tokenError } = await getSignedToken();
 
     if (tokenError || !tokenData?.token) {
       console.error("[Account bootstrap] Could not obtain Neon JWT:", tokenError);
