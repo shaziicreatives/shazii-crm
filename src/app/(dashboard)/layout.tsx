@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/neon/auth";
 import { DashboardShell } from "./dashboard-shell";
 
-// Server layout whose only job is to declare "do not index" metadata
-// for the authed app. robots.ts already disallows these paths at the
-// crawler-level and middleware redirects unauthenticated visitors, so
-// this is belt-and-suspenders — but SEO-critical if a URL ever leaks
-// via a link shared externally.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   robots: {
     index: false,
@@ -19,10 +18,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Enforce authentication on the server as well as in the client shell.
+  // This prevents direct URL access from rendering protected dashboard HTML.
+  const { data: session, error } = await auth.getSession();
+  if (error || !session?.user) {
+    redirect("/login");
+  }
+
   return <DashboardShell>{children}</DashboardShell>;
 }
