@@ -1,21 +1,21 @@
-import { createClient as createNeonClient } from "@neon/neon-js/supabase";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
-export async function createClient(): Promise<SupabaseClient> {
+export async function createClient() {
   const cookieStore = await cookies();
-
-  return createNeonClient({
-    auth: {
-      url: process.env.NEON_AUTH_BASE_URL!,
-      fetchOptions: {
-        headers: {
-          Cookie: cookieStore.getAll().map(({ name, value }) => `${name}=${value}`).join('; '),
-        },
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("Supabase URL and publishable/anon key are required.");
+  return createServerClient(url, key, {
+    cookies: {
+      getAll() { return cookieStore.getAll(); },
+      setAll(cookiesToSet) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
+        } catch {
+          // Server Components cannot write cookies; proxy refreshes sessions.
+        }
       },
     },
-    dataApi: {
-      url: process.env.NEON_DATA_API_URL!,
-    },
-  }) as unknown as SupabaseClient;
+  });
 }
