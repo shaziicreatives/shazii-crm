@@ -10,6 +10,26 @@ const NEON_DATA_API_URL =
 // One Neon client shared across the browser session.
 let browserClient: SupabaseClient | undefined;
 
+async function getSignedDataApiToken(): Promise<string> {
+  const response = await fetch("/api/account/token", {
+    method: "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+  });
+
+  const result = (await response.json().catch(() => ({}))) as {
+    token?: string;
+    error?: string;
+  };
+
+  if (!response.ok || !result.token) {
+    throw new Error(result.error || "Unable to verify your database session. Please sign in again.");
+  }
+
+  return result.token;
+}
+
 export function createClient(): SupabaseClient {
   if (browserClient) return browserClient;
 
@@ -21,7 +41,12 @@ export function createClient(): SupabaseClient {
 
   browserClient = createNeonClient({
     auth: { url: authUrl },
-    dataApi: { url: NEON_DATA_API_URL },
+    // Use a server-minted Neon JWT for each Data API request rather than
+    // forwarding the opaque browser session identifier.
+    dataApi: {
+      url: NEON_DATA_API_URL,
+      getToken: getSignedDataApiToken,
+    },
   }) as unknown as SupabaseClient;
 
   return browserClient;
