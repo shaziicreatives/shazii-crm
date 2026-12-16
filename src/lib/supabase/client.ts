@@ -10,26 +10,6 @@ const NEON_DATA_API_URL =
 // One Neon client shared across the browser session.
 let browserClient: SupabaseClient | undefined;
 
-async function getSignedDataApiToken(): Promise<string> {
-  const response = await fetch("/api/account/token", {
-    method: "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
-
-  const result = (await response.json().catch(() => ({}))) as {
-    token?: string;
-    error?: string;
-  };
-
-  if (!response.ok || !result.token) {
-    throw new Error(result.error || "Unable to verify your database session. Please sign in again.");
-  }
-
-  return result.token;
-}
-
 export function createClient(): SupabaseClient {
   if (browserClient) return browserClient;
 
@@ -39,14 +19,12 @@ export function createClient(): SupabaseClient {
       : process.env.NEXT_PUBLIC_NEON_AUTH_URL ||
         "https://ep-fragrant-tree-bidsm9mt.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 
+  // Neon Auth + Neon Data API are integrated by the SDK. The SDK obtains and
+  // refreshes the correct Neon JWT automatically; do not inject the opaque
+  // browser session cookie or configure the external-provider getToken hook.
   browserClient = createNeonClient({
     auth: { url: authUrl },
-    // Use a server-minted Neon JWT for each Data API request rather than
-    // forwarding the opaque browser session identifier.
-    dataApi: {
-      url: NEON_DATA_API_URL,
-      getToken: getSignedDataApiToken,
-    },
+    dataApi: { url: NEON_DATA_API_URL },
   }) as unknown as SupabaseClient;
 
   return browserClient;
