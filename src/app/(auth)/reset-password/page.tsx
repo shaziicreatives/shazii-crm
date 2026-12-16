@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CheckCircle, KeyRound, ArrowLeft } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 const ACCOUNT_EMAIL = "imat2025maths@gmail.com";
 
@@ -31,15 +32,15 @@ export default function ResetPasswordPage() {
     }
     setSaving(true);
     try {
-      const response = await fetch("/api/auth/email-otp/reset-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: ACCOUNT_EMAIL, otp: otp.trim(), password }),
+      const supabase = createClient();
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email: ACCOUNT_EMAIL,
+        token: otp.trim(),
+        type: "recovery",
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.message || result.error || "Password reset failed. Request a new code and try again.");
-      }
+      if (verifyError) throw verifyError;
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Password reset failed.");
