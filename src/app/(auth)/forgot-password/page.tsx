@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MessageSquare, CheckCircle, ArrowLeft } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 const ACCOUNT_EMAIL = "imat2025maths@gmail.com";
 
@@ -21,16 +22,10 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
     try {
-      // Neon Managed Auth's Email OTP password-reset endpoint.
-      const response = await fetch("/api/auth/forget-password/email-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      const { error } = await createClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: window.location.origin + "/reset-password",
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.message || result.error || "Could not send the password reset code.");
-      }
+      if (error) throw error;
       setSuccess(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the password reset code.");
