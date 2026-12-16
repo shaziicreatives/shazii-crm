@@ -9,10 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { CheckCircle, KeyRound, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
-const ACCOUNT_EMAIL = "imat2025maths@gmail.com";
-
 export default function ResetPasswordPage() {
-  const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -33,17 +30,15 @@ export default function ResetPasswordPage() {
     setSaving(true);
     try {
       const supabase = createClient();
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email: ACCOUNT_EMAIL,
-        token: otp.trim(),
-        type: "recovery",
-      });
-      if (verifyError) throw verifyError;
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) {
+        throw new Error("Open the password reset link from your email again, then try once more.");
+      }
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Password reset failed.");
+      setError(err instanceof Error ? err.message : "Password reset failed. Request a new link and try again.");
     } finally {
       setSaving(false);
     }
@@ -58,7 +53,7 @@ export default function ResetPasswordPage() {
           </div>
           <CardTitle className="text-xl text-foreground">{done ? "Password updated" : "Set a new password"}</CardTitle>
           <CardDescription className="text-muted-foreground">
-            {done ? "Your password has been changed. You can now sign in." : `Enter the one-time code sent to ${ACCOUNT_EMAIL}, then choose a new password.`}
+            {done ? "Your password has been changed. You can now sign in." : "Choose a new password for your CRM account."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -68,16 +63,12 @@ export default function ResetPasswordPage() {
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</div>}
               <div className="flex flex-col gap-2">
-                <Label htmlFor="otp">Email reset code</Label>
-                <Input id="otp" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)} required />
-              </div>
-              <div className="flex flex-col gap-2">
                 <Label htmlFor="password">New password</Label>
-                <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="confirmPassword">Confirm new password</Label>
-                <Input id="confirmPassword" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
+                <Input id="confirmPassword" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} />
               </div>
               <Button type="submit" disabled={saving} className="mt-2 w-full">
                 {saving ? "Updating..." : "Update password"}
@@ -85,7 +76,7 @@ export default function ResetPasswordPage() {
             </form>
           )}
           <Link href="/forgot-password" className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="h-4 w-4" /> Request a new code
+            <ArrowLeft className="h-4 w-4" /> Request a new link
           </Link>
         </CardContent>
       </Card>
