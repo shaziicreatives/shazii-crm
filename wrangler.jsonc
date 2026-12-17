@@ -3,7 +3,9 @@
   "name": "shazii-crm-preview",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-13",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
@@ -21,5 +23,8 @@
     "NEXT_PUBLIC_SITE_URL": "https://shazii-crm-preview.shaziicreatives.workers.dev",
     "NEXT_PUBLIC_SUPABASE_URL": "https://epsdalzdpelqdnwhymvy.supabase.co",
     "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVwc2RhbHpkcGVscWRud2h5bXZ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0NDY0NzcsImV4cCI6MjExMzAyMjQ3N30.QMMFWbSbiAb4kX6A1U14VDeVmXSx931wcdCbxg-DO40"
+  },
+  "ai": {
+    "binding": "AI"
   }
 }
