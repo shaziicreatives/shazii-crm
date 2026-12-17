@@ -42,12 +42,14 @@ const HANDOFF_QUEUE = '__queue__';
 const PROVIDER_LABEL: Record<Exclude<AiProvider, 'openai_compatible'>, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic (Claude)',
+  cloudflare_workers_ai: 'Cloudflare Workers AI',
 };
 
 const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   openai: 'sk-...',
   anthropic: 'sk-ant-...',
   openai_compatible: 'your-api-key',
+  cloudflare_workers_ai: '',
 };
 
 export function AiConfig() {
@@ -136,6 +138,7 @@ export function AiConfig() {
       model === AI_PROVIDER_DEFAULT_MODEL.openai ||
       model === AI_PROVIDER_DEFAULT_MODEL.anthropic ||
       model === AI_PROVIDER_DEFAULT_MODEL.openai_compatible ||
+      model === AI_PROVIDER_DEFAULT_MODEL.cloudflare_workers_ai ||
       model.trim() === '';
     if (isDefaultModel) setModel(next === 'openai_compatible' ? '' : AI_PROVIDER_DEFAULT_MODEL[next]);
   };
@@ -191,7 +194,7 @@ export function AiConfig() {
       toast.error(t('missingBaseUrl'));
       return;
     }
-    if (!configured && !keyEdited) {
+    if (provider !== 'cloudflare_workers_ai' && !configured && !keyEdited) {
       toast.error(t('missingApiKey'));
       return;
     }
@@ -301,6 +304,7 @@ export function AiConfig() {
                     <SelectItem value="openai_compatible">
                       {t('providerOpenAiCompatible')}
                     </SelectItem>
+                    <SelectItem value="cloudflare_workers_ai">Cloudflare Workers AI (No API key)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -332,6 +336,11 @@ export function AiConfig() {
               )}
             </div>
 
+            {provider === 'cloudflare_workers_ai' ? (
+              <div className="rounded-md border border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+                Cloudflare Workers AI is connected securely through this CRM's Cloudflare Worker binding. No API token or API key is required.
+              </div>
+            ) : (
             <div className="space-y-2">
               <Label htmlFor="ai-key">{t('apiKey')}</Label>
               <div className="flex gap-2">
@@ -381,6 +390,7 @@ export function AiConfig() {
                 </Button>
               </div>
             </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="ai-embeddings-key">
