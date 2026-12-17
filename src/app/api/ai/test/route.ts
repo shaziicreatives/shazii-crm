@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     }
 
     const provider = body.provider as AiProvider
-    if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible') {
+    if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible' && provider !== 'cloudflare_workers_ai') {
       return NextResponse.json(
         { error: t('ai.providerInvalid') },
         { status: 400 },
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
 
     const rawKey = typeof body.api_key === 'string' ? body.api_key.trim() : ''
     let apiKeyPlain = rawKey
-    if (!apiKeyPlain || provider === 'openai_compatible') {
+    if (provider !== 'cloudflare_workers_ai' && (!apiKeyPlain || provider === 'openai_compatible')) {
       const { data } = await supabase
         .from('ai_configs')
         .select('api_key, provider, base_url')
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
       baseUrl = candidate
     }
 
-    if (!apiKeyPlain) {
+    if (provider !== 'cloudflare_workers_ai' && !apiKeyPlain) {
       if (!existing?.api_key || !canReuseStoredAiKey(existing, provider, baseUrl)) {
         return NextResponse.json(
           { error: t('ai.enterApiKey') },
