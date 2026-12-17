@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/neon/auth";
+import { createClient } from "@/lib/supabase/server";
 import { DashboardShell } from "./dashboard-shell";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +23,14 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Enforce authentication on the server as well as in the client shell.
-  // This prevents direct URL access from rendering protected dashboard HTML.
-  const { data: session, error } = await auth.getSession();
-  if (error || !session?.user) {
+  // Use the same Supabase Auth session as the login page and proxy.
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
     redirect("/login");
   }
 
