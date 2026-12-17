@@ -49,7 +49,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
       break
     case 'cloudflare_workers_ai': {
       try {
-        const { env } = getCloudflareContext() as { env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } } }
+        const { env } = getCloudflareContext() as unknown as { env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } } }
         const response = await env.AI.run(config.model, {
           messages: [{ role: 'system', content: systemPrompt }, ...messages],
           max_tokens: 1024,
