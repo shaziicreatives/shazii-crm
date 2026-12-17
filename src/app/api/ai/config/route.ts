@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     if (!body || typeof body !== 'object') return bad(t('common.invalidRequestBody'))
 
     const provider = body.provider as AiProvider
-    if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible') {
+    if (provider !== 'openai' && provider !== 'anthropic' && provider !== 'openai_compatible' && provider !== 'cloudflare_workers_ai') {
       return bad(t('ai.providerInvalid'))
     }
     const model = typeof body.model === 'string' ? body.model.trim() : ''
@@ -156,7 +156,10 @@ export async function POST(request: Request) {
       }
       baseUrl = candidate
     }
-    if (rawKey) {
+    if (provider === 'cloudflare_workers_ai') {
+      apiKeyPlain = ''
+      baseUrl = null
+    } else if (rawKey) {
       apiKeyPlain = rawKey
     } else if (existing?.api_key && canReuseStoredAiKey(existing, provider, baseUrl)) {
       try {
