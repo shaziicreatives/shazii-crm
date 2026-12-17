@@ -247,7 +247,7 @@ export async function POST(request: Request) {
     if (existing) {
       const { error: upErr } = await supabase
         .from('ai_configs')
-        .update(encryptedKey ? { ...shared, api_key: encryptedKey } : shared)
+        .update(provider === 'cloudflare_workers_ai' ? { ...shared, api_key: null } : encryptedKey ? { ...shared, api_key: encryptedKey } : shared)
         .eq('account_id', accountId)
       if (upErr) {
         console.error('[ai/config POST] update error:', upErr)
