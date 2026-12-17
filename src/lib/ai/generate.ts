@@ -9,6 +9,7 @@ import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
 import { generateOpenAiCompatible } from './providers/openai-compatible'
 import { generateAnthropic } from './providers/anthropic'
+import { getCloudflareContext } from '@opennextjs/cloudflare'
 
 export interface GenerateArgs {
   config: AiConfig
@@ -46,6 +47,24 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     case 'anthropic':
       result = await generateAnthropic(providerArgs)
       break
+    case 'cloudflare_workers_ai': {
+      try {
+        const { env } = getCloudflareContext() as { env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } } }
+        const response = await env.AI.run(config.model, {
+          messages: [{ role: 'system', content: systemPrompt }, ...messages],
+          max_tokens: 1024,
+        }) as { response?: string }
+        if (!response?.response?.trim()) {
+          throw new AiError('Cloudflare Workers AI returned an empty response.', { code: 'empty_response' })
+        }
+        result = { text: response.response, usage: null }
+      } catch (err) {
+        if (err instanceof AiError) throw err
+        const message = err instanceof Error ? err.message : String(err)
+        throw new AiError(`Cloudflare Workers AI request failed: ${message}`, { code: 'cloudflare_ai_error', status: 502 })
+      }
+      break
+    }
     default:
       throw new AiError(`Unsupported AI provider: ${config.provider}`, {
         code: 'unsupported_provider',
