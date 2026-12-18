@@ -287,7 +287,7 @@ async function submitBooking(args: DispatchArgs, state: BookingState, session: B
     const speaker = message.sender_type === 'customer' ? 'Patient' : message.sender_type === 'agent' ? 'Receptionist' : 'AI'
     const body = message.content_text || '[' + message.content_type + ' message]'
     return speaker + ': ' + body
-  }).join('\\n').slice(-8000)
+  }).join('\n').slice(-8000)
   const externalId = 'crm-' + (state.booking_nonce || crypto.randomUUID())
   let result: {
     ok: boolean
