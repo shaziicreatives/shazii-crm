@@ -38,7 +38,9 @@ type DispatchArgs = {
 const DEFAULT_CONNECTOR_URL =
   'https://ultimate-esthetics-demo.pages.dev/api/agent/booking'
 
-function connectorConfig() {
+function connectorConfig(accountId: string) {
+  const allowedAccountId = process.env.ULTIMATE_ESTHETICS_CRM_ACCOUNT_ID?.trim() ?? ''
+  if (!allowedAccountId || accountId !== allowedAccountId) return null
   const token = process.env.ULTIMATE_ESTHETICS_BOOKING_TOKEN?.trim() ?? ''
   const url = process.env.ULTIMATE_ESTHETICS_BOOKING_URL?.trim() || DEFAULT_CONNECTOR_URL
   if (token.length < 32 || !url.startsWith('https://')) return null
@@ -46,7 +48,9 @@ function connectorConfig() {
 }
 
 async function connector<T>(body: Record<string, unknown>): Promise<T> {
-  const config = connectorConfig()
+  const token = process.env.ULTIMATE_ESTHETICS_BOOKING_TOKEN?.trim() ?? ''
+  const url = process.env.ULTIMATE_ESTHETICS_BOOKING_URL?.trim() || DEFAULT_CONNECTOR_URL
+  const config = token.length >= 32 && url.startsWith('https://') ? { token, url } : null
   if (!config) throw new Error('Ultimate Esthetics booking connector is not configured.')
   const response = await fetch(config.url, {
     method: 'POST',
@@ -232,11 +236,17 @@ async function submitBooking(args: DispatchArgs, state: BookingState) {
     ? String(contact.phone)
     : '+' + String(contact.phone).replace(/\D/g, '')
   const externalId = 'crm-' + (state.booking_nonce || crypto.randomUUID())
-  const result = await connector<{
+  let result: {
     ok: boolean
     duplicate?: boolean
     appointment: { id: number; status: string; date: string; time: string }
-  }>({
+  }
+  try {
+    result = await connector<{
+      ok: boolean
+      duplicate?: boolean
+      appointment: { id: number; status: string; date: string; time: string }
+    }>({
     action: 'book',
     external_booking_id: externalId,
     name: state.patient_name,
@@ -245,7 +255,15 @@ async function submitBooking(args: DispatchArgs, state: BookingState) {
     date: state.date,
     time: state.time,
     treatment: state.treatment || 'WhatsApp appointment request',
-  })
+    })
+  } catch (error) {
+    if (/booked|no longer available|slot/i.test(error instanceof Error ? error.message : String(error))) {
+      await sendText(args, 'That time was just taken. Please choose another available time.')
+      await sendTimes(args, state)
+      return
+    }
+    throw error
+  }
   await removeSession(args.accountId, args.conversationId)
   await sendText(
     args,
@@ -257,7 +275,7 @@ async function submitBooking(args: DispatchArgs, state: BookingState) {
 }
 
 export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): Promise<boolean> {
-  if (!connectorConfig()) return false
+  if (!connectorConfig(args.accountId)) return false
   try {
     const db = supabaseAdmin()
     const { data: sessionRow } = await db.from('appointment_booking_sessions')
