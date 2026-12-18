@@ -278,6 +278,16 @@ async function submitBooking(args: DispatchArgs, state: BookingState, session: B
   const phone = String(contact.phone).startsWith('+')
     ? String(contact.phone)
     : '+' + String(contact.phone).replace(/\D/g, '')
+  const { data: history } = await supabaseAdmin().from('messages')
+    .select('sender_type,content_type,content_text,created_at')
+    .eq('conversation_id', args.conversationId)
+    .order('created_at', { ascending: false })
+    .limit(12)
+  const transcript = (history || []).reverse().map((message) => {
+    const speaker = message.sender_type === 'customer' ? 'Patient' : message.sender_type === 'agent' ? 'Receptionist' : 'AI'
+    const body = message.content_text || '[' + message.content_type + ' message]'
+    return speaker + ': ' + body
+  }).join('\\n').slice(-8000)
   const externalId = 'crm-' + (state.booking_nonce || crypto.randomUUID())
   let result: {
     ok: boolean
@@ -298,6 +308,7 @@ async function submitBooking(args: DispatchArgs, state: BookingState, session: B
       date: state.date,
       time: state.time,
       treatment: state.treatment || 'WhatsApp appointment request',
+      conversation_transcript: transcript,
     })
   } catch (error) {
     if (/booked|no longer available|slot/i.test(error instanceof Error ? error.message : String(error))) {
