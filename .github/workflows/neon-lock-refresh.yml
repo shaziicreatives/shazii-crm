@@ -4,6 +4,12 @@ on:
     branches: [shazii-customization]
     paths:
       - package.json
+      - src/**
+      - messages/**
+      - next.config.ts
+      - wrangler.jsonc
+      - tsconfig.json
+      - postcss.config.mjs
       - .github/workflows/neon-lock-refresh.yml
 jobs:
   install-and-check:
