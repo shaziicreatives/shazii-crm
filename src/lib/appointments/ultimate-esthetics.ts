@@ -17,10 +17,8 @@ type BookingState = {
 }
 
 type BookingSession = {
-  id: string
-  account_id: string
-  conversation_id: string
-  contact_id: string
+  rowId: string
+  messageId: string
   step: 'offer' | 'doctor' | 'date' | 'time' | 'name'
   state: BookingState
   expires_at: string
@@ -50,12 +48,13 @@ function connectorConfig(accountId: string) {
 async function connector<T>(body: Record<string, unknown>): Promise<T> {
   const token = process.env.ULTIMATE_ESTHETICS_BOOKING_TOKEN?.trim() ?? ''
   const url = process.env.ULTIMATE_ESTHETICS_BOOKING_URL?.trim() || DEFAULT_CONNECTOR_URL
-  const config = token.length >= 32 && url.startsWith('https://') ? { token, url } : null
-  if (!config) throw new Error('Ultimate Esthetics booking connector is not configured.')
-  const response = await fetch(config.url, {
+  if (token.length < 32 || !url.startsWith('https://')) {
+    throw new Error('Ultimate Esthetics booking connector is not configured.')
+  }
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer ' + config.token,
+      Authorization: 'Bearer ' + token,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -74,10 +73,9 @@ function isAppointmentIntent(text: string): boolean {
 }
 
 function nextDates(count = 4) {
-  const now = new Date()
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(now)
+  }).formatToParts(new Date())
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   const todayUtc = Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day))
   const output: Array<{ value: string; title: string; description: string }> = []
@@ -97,37 +95,81 @@ function timeLabel(hour: number): string {
   return String(hour % 12 || 12) + ':00 ' + suffix
 }
 
-async function sendText(args: DispatchArgs, text: string) {
-  await engineSendText({
+async function attachSession(
+  args: DispatchArgs,
+  messageId: string,
+  step: BookingSession['step'],
+  state: BookingState,
+) {
+  const db = supabaseAdmin()
+  const { data: message, error: readError } = await db.from('messages')
+    .select('id,interactive_payload')
+    .eq('conversation_id', args.conversationId)
+    .eq('message_id', messageId)
+    .maybeSingle()
+  if (readError || !message) throw new Error('Could not persist appointment selection state.')
+  const payload = message.interactive_payload && typeof message.interactive_payload === 'object'
+    ? { ...message.interactive_payload }
+    : {}
+  payload.appointment_booking = {
+    step,
+    state,
+    expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+  }
+  const { error } = await db.from('messages').update({ interactive_payload: payload }).eq('id', message.id)
+  if (error) throw new Error('Could not persist appointment selection state: ' + error.message)
+}
+
+async function findSession(args: DispatchArgs): Promise<BookingSession | null> {
+  const { data, error } = await supabaseAdmin().from('messages')
+    .select('id,message_id,interactive_payload,created_at')
+    .eq('conversation_id', args.conversationId)
+    .eq('sender_type', 'bot')
+    .order('created_at', { ascending: false })
+    .limit(12)
+  if (error || !data) return null
+  const now = Date.now()
+  for (const row of data) {
+    const saved = row.interactive_payload?.appointment_booking
+    if (!saved || saved.completed || !saved.step || !saved.state || !saved.expires_at) continue
+    if (new Date(saved.expires_at).getTime() <= now) continue
+    return {
+      rowId: row.id,
+      messageId: row.message_id,
+      step: saved.step,
+      state: saved.state,
+      expires_at: saved.expires_at,
+    }
+  }
+  return null
+}
+
+async function finishSession(session: BookingSession) {
+  const { data: message } = await supabaseAdmin().from('messages')
+    .select('id,interactive_payload')
+    .eq('id', session.rowId)
+    .maybeSingle()
+  if (!message) return
+  const payload = message.interactive_payload && typeof message.interactive_payload === 'object'
+    ? { ...message.interactive_payload }
+    : {}
+  delete payload.appointment_booking
+  await supabaseAdmin().from('messages').update({ interactive_payload: payload }).eq('id', session.rowId)
+}
+
+async function sendText(args: DispatchArgs, text: string): Promise<string> {
+  const result = await engineSendText({
     accountId: args.accountId,
     userId: args.userId,
     conversationId: args.conversationId,
     contactId: args.contactId,
     text,
   })
-}
-
-async function saveSession(args: DispatchArgs, step: BookingSession['step'], state: BookingState) {
-  const { error } = await supabaseAdmin().from('appointment_booking_sessions').upsert({
-    account_id: args.accountId,
-    conversation_id: args.conversationId,
-    contact_id: args.contactId,
-    step,
-    state,
-    expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    updated_at: new Date().toISOString(),
-  }, { onConflict: 'account_id,conversation_id' })
-  if (error) throw new Error('Could not save appointment session: ' + error.message)
-}
-
-async function removeSession(accountId: string, conversationId: string) {
-  await supabaseAdmin().from('appointment_booking_sessions')
-    .delete().eq('account_id', accountId).eq('conversation_id', conversationId)
+  return result.whatsapp_message_id
 }
 
 async function sendOffer(args: DispatchArgs, state: BookingState) {
-  await saveSession(args, 'offer', state)
-  await engineSendInteractiveButtons({
+  const result = await engineSendInteractiveButtons({
     accountId: args.accountId,
     userId: args.userId,
     conversationId: args.conversationId,
@@ -138,6 +180,7 @@ async function sendOffer(args: DispatchArgs, state: BookingState) {
       { id: 'ue_appointment_staff', title: 'Talk to staff' },
     ],
   })
+  await attachSession(args, result.whatsapp_message_id, 'offer', state)
 }
 
 async function sendDoctors(args: DispatchArgs, state: BookingState) {
@@ -151,8 +194,7 @@ async function sendDoctors(args: DispatchArgs, state: BookingState) {
     return
   }
   state.doctors = doctors
-  await saveSession(args, 'doctor', state)
-  await engineSendInteractiveList({
+  const sent = await engineSendInteractiveList({
     accountId: args.accountId,
     userId: args.userId,
     conversationId: args.conversationId,
@@ -168,11 +210,11 @@ async function sendDoctors(args: DispatchArgs, state: BookingState) {
       })),
     }],
   })
+  await attachSession(args, sent.whatsapp_message_id, 'doctor', state)
 }
 
 async function sendDates(args: DispatchArgs, state: BookingState) {
-  await saveSession(args, 'date', state)
-  await engineSendInteractiveList({
+  const sent = await engineSendInteractiveList({
     accountId: args.accountId,
     userId: args.userId,
     conversationId: args.conversationId,
@@ -188,6 +230,7 @@ async function sendDates(args: DispatchArgs, state: BookingState) {
       })),
     }],
   })
+  await attachSession(args, sent.whatsapp_message_id, 'date', state)
 }
 
 async function sendTimes(args: DispatchArgs, state: BookingState) {
@@ -202,8 +245,7 @@ async function sendTimes(args: DispatchArgs, state: BookingState) {
     await sendDates(args, state)
     return
   }
-  await saveSession(args, 'time', state)
-  await engineSendInteractiveList({
+  const sent = await engineSendInteractiveList({
     accountId: args.accountId,
     userId: args.userId,
     conversationId: args.conversationId,
@@ -219,9 +261,10 @@ async function sendTimes(args: DispatchArgs, state: BookingState) {
       })),
     }],
   })
+  await attachSession(args, sent.whatsapp_message_id, 'time', state)
 }
 
-async function submitBooking(args: DispatchArgs, state: BookingState) {
+async function submitBooking(args: DispatchArgs, state: BookingState, session: BookingSession) {
   const { data: contact, error } = await supabaseAdmin()
     .from('contacts')
     .select('phone')
@@ -247,24 +290,24 @@ async function submitBooking(args: DispatchArgs, state: BookingState) {
       duplicate?: boolean
       appointment: { id: number; status: string; date: string; time: string }
     }>({
-    action: 'book',
-    external_booking_id: externalId,
-    name: state.patient_name,
-    phone,
-    doctor_id: state.doctor_id,
-    date: state.date,
-    time: state.time,
-    treatment: state.treatment || 'WhatsApp appointment request',
+      action: 'book',
+      external_booking_id: externalId,
+      name: state.patient_name,
+      phone,
+      doctor_id: state.doctor_id,
+      date: state.date,
+      time: state.time,
+      treatment: state.treatment || 'WhatsApp appointment request',
     })
   } catch (error) {
     if (/booked|no longer available|slot/i.test(error instanceof Error ? error.message : String(error))) {
-      await sendText(args, 'That time was just taken. Please choose another available time.')
-      await sendTimes(args, state)
+      await finishSession(session)
+      await sendText(args, 'That time was just taken. Please start again and choose another available time.')
       return
     }
     throw error
   }
-  await removeSession(args.accountId, args.conversationId)
+  await finishSession(session)
   await sendText(
     args,
     'Your appointment request has been submitted successfully.\n\nDoctor: ' +
@@ -277,24 +320,13 @@ async function submitBooking(args: DispatchArgs, state: BookingState) {
 export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): Promise<boolean> {
   if (!connectorConfig(args.accountId)) return false
   try {
-    const db = supabaseAdmin()
-    const { data: sessionRow } = await db.from('appointment_booking_sessions')
-      .select('*')
-      .eq('account_id', args.accountId)
-      .eq('conversation_id', args.conversationId)
-      .maybeSingle()
-    let session = (sessionRow as BookingSession | null) ?? null
-    if (session && new Date(session.expires_at).getTime() <= Date.now()) {
-      await removeSession(args.accountId, args.conversationId)
-      session = null
-    }
-
+    let session = await findSession(args)
     const text = args.text.trim()
     const reply = args.interactiveReplyId || ''
 
     if (!session) {
       if (!isAppointmentIntent(text)) return false
-      const { data: contact } = await db.from('contacts').select('name')
+      const { data: contact } = await supabaseAdmin().from('contacts').select('name')
         .eq('id', args.contactId).eq('account_id', args.accountId).maybeSingle()
       await sendOffer(args, {
         booking_nonce: crypto.randomUUID(),
@@ -306,13 +338,14 @@ export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): P
     const state = session.state || {}
     if (session.step === 'offer') {
       if (reply === 'ue_appointment_staff') {
-        await removeSession(args.accountId, args.conversationId)
-        await db.from('conversations').update({ ai_autoreply_disabled: true })
+        await finishSession(session)
+        await supabaseAdmin().from('conversations').update({ ai_autoreply_disabled: true })
           .eq('id', args.conversationId).eq('account_id', args.accountId)
         await sendText(args, 'I will pass this conversation to our receptionist. They will assist you shortly.')
         return true
       }
       if (reply !== 'ue_appointment_start' && !isAppointmentIntent(text)) return true
+      await finishSession(session)
       await sendDoctors(args, state)
       return true
     }
@@ -326,6 +359,7 @@ export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): P
       }
       state.doctor_id = doctor.id
       state.doctor_name = doctor.name
+      await finishSession(session)
       await sendDates(args, state)
       return true
     }
@@ -337,6 +371,7 @@ export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): P
         return true
       }
       state.date = date
+      await finishSession(session)
       await sendTimes(args, state)
       return true
     }
@@ -349,10 +384,11 @@ export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): P
       }
       state.time = hour
       if (!state.patient_name || state.patient_name.toLowerCase() === 'whatsapp user') {
-        await saveSession(args, 'name', state)
-        await sendText(args, 'Please type your full name to complete the appointment request.')
+        const messageId = await sendText(args, 'Please type your full name to complete the appointment request.')
+        await finishSession(session)
+        await attachSession(args, messageId, 'name', state)
       } else {
-        await submitBooking(args, state)
+        await submitBooking(args, state, session)
       }
       return true
     }
@@ -364,7 +400,7 @@ export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): P
         return true
       }
       state.patient_name = name
-      await submitBooking(args, state)
+      await submitBooking(args, state, session)
       return true
     }
     return false
