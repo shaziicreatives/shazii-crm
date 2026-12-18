@@ -302,7 +302,8 @@ async function submitBooking(args: DispatchArgs, state: BookingState, session: B
   } catch (error) {
     if (/booked|no longer available|slot/i.test(error instanceof Error ? error.message : String(error))) {
       await finishSession(session)
-      await sendText(args, 'That time was just taken. Please start again and choose another available time.')
+      await sendText(args, 'That time was just taken. Here are the remaining available times.')
+      await sendTimes(args, state)
       return
     }
     throw error
@@ -320,6 +321,11 @@ async function submitBooking(args: DispatchArgs, state: BookingState, session: B
 export async function dispatchInboundToAppointmentBooking(args: DispatchArgs): Promise<boolean> {
   if (!connectorConfig(args.accountId)) return false
   try {
+    const { data: aiConfig } = await supabaseAdmin().from('ai_configs')
+      .select('is_active,auto_reply_enabled')
+      .eq('account_id', args.accountId)
+      .maybeSingle()
+    if (!aiConfig?.is_active || !aiConfig.auto_reply_enabled) return false
     let session = await findSession(args)
     const text = args.text.trim()
     const reply = args.interactiveReplyId || ''
