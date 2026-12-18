@@ -36,7 +36,7 @@ type DispatchArgs = {
 }
 
 const DEFAULT_CONNECTOR_URL =
-  'https://ultimate-esthetics-demo.pages.dev/api/agent/booking'
+  'https://feature-ai-integration.ultimate-esthetics-demo.pages.dev/api/agent/booking'
 
 function connectorConfig(accountId: string) {
   const allowedAccountId = process.env.ULTIMATE_ESTHETICS_CRM_ACCOUNT_ID?.trim() ?? ''
