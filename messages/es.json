@@ -2191,7 +2191,7 @@
       "autoReply": "Responder automáticamente a mensajes entrantes",
       "autoReplyDesc": "El bot responde automáticamente a los nuevos mensajes entrantes (solo cuando ningún flujo los atiende y no hay agente asignado). Deriva a una persona cuando no puede ayudar.",
       "maxAutoReplies": "Máximo de respuestas automáticas por conversación",
-      "maxAutoRepliesDesc": "Después de esta cantidad de respuestas del bot en un mismo hilo, el bot guarda silencio.",
+      "maxAutoRepliesDesc": "Cuando el bot alcanza este límite de seguridad, se pausa y avisa al equipo para que continúe.",
       "handoffTo": "Derivar a",
       "handoffToDesc": "Cuando el bot no puede ayudar, o alcanza el límite de respuestas, se pausa y dirige el chat aquí, con una breve nota de lo que pasó.",
       "handoffQueue": "Cola sin asignar (cualquier agente puede tomarlo)",

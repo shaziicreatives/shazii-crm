@@ -7,6 +7,7 @@ import { buildSystemPrompt } from './defaults'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
+import type { ChatMessage } from './types'
 import {
   engineSendText,
   loadAccountMetaCredentials,
@@ -40,7 +41,7 @@ interface DispatchArgs {
  *   - AI off / auto-reply disabled for the account
  *   - a human agent is assigned (they own the thread)
  *   - auto-reply was disabled for this conversation (prior handoff)
- *   - the per-conversation reply cap is reached
+ *   - the per-conversation reply cap is reached (then a human handoff is triggered)
  *   - there's nothing to reply to
  *
  * The 24h WhatsApp session window is inherently open here — we're
@@ -91,10 +92,23 @@ export async function dispatchInboundToAiReply(
     if (conv.ai_autoreply_disabled) return // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
 
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
+
+    // The reply cap is a safety ceiling, not a silent stop. When reached,
+    // pause the bot and alert the team so the customer is not abandoned.
+    if ((conv.ai_reply_count ?? 0) >= config.autoReplyMaxPerConversation) {
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
+        reason: 'The AI reply limit was reached; a human should take over.',
+      })
+      return
+    }
 
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a
@@ -107,8 +121,16 @@ export async function dispatchInboundToAiReply(
     )
     if (!acctLimit.success) {
       console.warn(
-        `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`,
+        `[ai auto-reply] account ${accountId} hit the per-account rate limit — handing this conversation to a human.`,
       )
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
+        reason: 'The AI service is temporarily rate-limited; a human should take over.',
+      })
       return
     }
 
@@ -136,11 +158,26 @@ export async function dispatchInboundToAiReply(
       knowledge,
     })
 
-    const { text, handoff, usage } = await generateReply({
-      config,
-      systemPrompt,
-      messages,
-    })
+    let generated: Awaited<ReturnType<typeof generateReply>>
+    try {
+      generated = await generateReply({
+        config,
+        systemPrompt,
+        messages,
+      })
+    } catch (err) {
+      console.error('[ai auto-reply] model generation failed; handing off to a human:', err)
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
+        reason: 'The AI service could not generate a reply; a human should take over.',
+      })
+      return
+    }
+    const { text, handoff, usage } = generated
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -157,47 +194,13 @@ export async function dispatchInboundToAiReply(
     })
 
     if (handoff || !text) {
-      // The model can't (or shouldn't) answer — stop auto-replying on
-      // this thread and hand it to a human. We (a) pause the bot here
-      // (sticky until re-enabled), (b) route the conversation to the
-      // configured handoff agent — null leaves it in the shared queue —
-      // and (c) leave a short internal note so whoever picks it up has
-      // context. Assigning fires the `on_conversation_assigned` trigger,
-      // which notifies the agent.
-      const summary = buildHandoffSummary({
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
         messages,
         replyCount: conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
       })
-      // Pause and optionally assign in one atomic update. This preserves
-      // any human assignment that may have raced the model call.
-      const handoffUpdate: Record<string, unknown> = {
-        ai_autoreply_disabled: true,
-        ai_handoff_summary: summary,
-      }
-      if (config.handoffAgentId) {
-        handoffUpdate.assigned_agent_id = config.handoffAgentId
-      }
-      const { error: handoffUpdateError } = await db
-        .from('conversations')
-        .update(handoffUpdate)
-        .eq('id', conversationId)
-        .is('assigned_agent_id', null)
-      if (handoffUpdateError) {
-        console.error('[ai auto-reply] could not pause conversation for handoff:', handoffUpdateError)
-        return
-      }
-
-      // Notify every owner/admin/agent in the workspace. The configured
-      // assignee is included too; the database trigger suppresses the
-      // ordinary assignment alert for this exact AI-handoff update.
-      const { error: handoffNotifyError } = await db.rpc('notify_ai_handoff', {
-        p_conversation_id: conversationId,
-        p_account_id: accountId,
-        p_summary: summary,
-      })
-      if (handoffNotifyError) {
-        console.error('[ai auto-reply] could not create human-required notifications:', handoffNotifyError)
-      }
       return
     }
 
@@ -228,7 +231,30 @@ export async function dispatchInboundToAiReply(
       console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
       return
     }
-    if (claimed !== true) return
+    if (claimed !== true) {
+      // A human may have taken over between the initial read and this
+      // atomic claim. Re-read before escalating so we never steal a thread.
+      const { data: latestConv, error: latestConvError } = await db
+        .from('conversations')
+        .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+        .eq('id', conversationId)
+        .maybeSingle()
+      if (latestConvError) {
+        console.error('[ai auto-reply] could not verify conversation after a lost reply-slot claim:', latestConvError)
+        return
+      }
+      if (!latestConv || latestConv.assigned_agent_id || latestConv.ai_autoreply_disabled) return
+
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
+        messages,
+        replyCount: latestConv.ai_reply_count ?? conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
+        reason: 'The AI reply limit was reached; a human should take over.',
+      })
+      return
+    }
 
     await engineSendText({
       accountId,
@@ -240,6 +266,54 @@ export async function dispatchInboundToAiReply(
     })
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err)
+  }
+}
+
+
+/**
+ * Pause one conversation and notify the workspace when the AI cannot
+ * safely continue, reaches a safety limit, or its provider is unavailable.
+ */
+async function handoffToHuman(
+  db: ReturnType<typeof supabaseAdmin>,
+  args: {
+    accountId: string
+    conversationId: string
+    messages: ChatMessage[]
+    replyCount: number
+    handoffAgentId: string | null
+    reason?: string
+  },
+): Promise<void> {
+  const baseSummary = buildHandoffSummary({
+    messages: args.messages,
+    replyCount: args.replyCount,
+  })
+  const summary = args.reason ? `${baseSummary} ${args.reason}` : baseSummary
+  const update: Record<string, unknown> = {
+    ai_autoreply_disabled: true,
+    ai_handoff_summary: summary,
+  }
+  if (args.handoffAgentId) update.assigned_agent_id = args.handoffAgentId
+
+  const { error: updateError } = await db
+    .from('conversations')
+    .update(update)
+    .eq('id', args.conversationId)
+    .is('assigned_agent_id', null)
+
+  if (updateError) {
+    console.error('[ai auto-reply] could not pause conversation for human handoff:', updateError)
+    return
+  }
+
+  const { error: notifyError } = await db.rpc('notify_ai_handoff', {
+    p_conversation_id: args.conversationId,
+    p_account_id: args.accountId,
+    p_summary: summary,
+  })
+  if (notifyError) {
+    console.error('[ai auto-reply] could not create human-required notifications:', notifyError)
   }
 }
 

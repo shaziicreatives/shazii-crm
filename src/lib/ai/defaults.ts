@@ -14,7 +14,7 @@ export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
   openai: 'gpt-5.4-mini',
   anthropic: 'claude-haiku-4-5-20251001',
   openai_compatible: 'model-id',
-  cloudflare_workers_ai: '@cf/meta/llama-3.1-8b-instruct',
+  cloudflare_workers_ai: '@cf/google/gemma-4-26b-a4b-it',
 }
 
 /**
@@ -23,6 +23,9 @@ export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
  * stripped by `generateReply`.
  */
 export const HANDOFF_SENTINEL = '[[HANDOFF]]'
+
+/** Safe default ceiling; reaching it pauses the bot and alerts a human. */
+export const DEFAULT_AUTO_REPLY_MAX_PER_CONVERSATION = 15
 
 /** Cap on generated reply length — keeps WhatsApp replies short and
  *  bounds token spend on the caller's own key. */
@@ -70,7 +73,7 @@ export function buildSystemPrompt(args: {
 
   if (mode === 'auto_reply') {
     parts.push(
-      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing.`,
+      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing. If the same issue remains unresolved after three unsuccessful back-and-forth attempts, or the customer repeats or corrects you because your earlier answers did not help, emit ${HANDOFF_SENTINEL} immediately. Do not wait for three attempts when you already lack reliable information.`,
     )
   }
 

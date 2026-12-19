@@ -105,7 +105,7 @@ function aiConfig(overrides: Partial<AiConfig> = {}): AiConfig {
     systemPrompt: null,
     isActive: true,
     autoReplyEnabled: true,
-    autoReplyMaxPerConversation: 3,
+    autoReplyMaxPerConversation: 15,
     handoffAgentId: null,
     embeddingsApiKey: null,
     ...overrides,
@@ -142,7 +142,7 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.state.rpcCalls).toEqual([
       {
         name: 'claim_ai_reply_slot',
-        args: { conversation_id: 'conv-1', max_replies: 3 },
+        args: { conversation_id: 'conv-1', max_replies: 15 },
       },
     ])
     expect(h.engineSendText).toHaveBeenCalledWith(
@@ -169,16 +169,29 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
   it('does not send when the atomic slot claim loses the race', async () => {
     h.state.claim = false
     await dispatchInboundToAiReply(ARGS)
-    // It still attempts the claim, but the send is skipped.
-    expect(h.state.rpcCalls).toHaveLength(1)
+    // The lost slot means the cap was reached; a human is alerted instead.
+    expect(h.state.rpcCalls.map((call) => call.name)).toEqual([
+      'claim_ai_reply_slot',
+      'notify_ai_handoff',
+    ])
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
-  it('skips when the slot claim is refused after a human takeover', async () => {
+  it('does not hand off when a human takes over during generation', async () => {
     h.state.claim = false
+    h.generateReply.mockImplementation(async () => {
+      h.state.conv = {
+        assigned_agent_id: 'agent-9',
+        ai_autoreply_disabled: false,
+        ai_reply_count: 0,
+      }
+      return { text: 'Hello!', handoff: false }
+    })
     await dispatchInboundToAiReply(ARGS)
     expect(h.generateReply).toHaveBeenCalledTimes(1)
-    expect(h.state.rpcCalls).toHaveLength(1)
+    expect(h.state.rpcCalls.map((call) => call.name)).toEqual(['claim_ai_reply_slot'])
+    expect(h.state.updatePayload).toBeNull()
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
@@ -229,14 +242,17 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 
-  it('skips when the per-conversation cap is reached', async () => {
+  it('hands off to a human when the per-conversation cap is reached', async () => {
     h.state.conv = {
       assigned_agent_id: null,
       ai_autoreply_disabled: false,
-      ai_reply_count: 3,
+      ai_reply_count: 15,
     }
     await dispatchInboundToAiReply(ARGS)
+    expect(h.generateReply).not.toHaveBeenCalled()
     expect(h.engineSendText).not.toHaveBeenCalled()
+    expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
+    expect(h.state.rpcCalls.map((call) => call.name)).toEqual(['notify_ai_handoff'])
   })
 
   it('skips when there is nothing to reply to', async () => {

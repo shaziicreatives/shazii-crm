@@ -12,6 +12,7 @@ import { AiError, type AiProvider } from '@/lib/ai/types'
 import { normalizeOpenAiCompatibleBaseUrl } from '@/lib/ai/providers/openai-compatible'
 import { canReuseStoredAiKey } from '@/lib/ai/stored-key'
 import { getT } from '@/lib/i18n/translate'
+import { DEFAULT_AUTO_REPLY_MAX_PER_CONVERSATION } from '@/lib/ai/defaults'
 
 const t = getT('Api')
 
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
     const autoReplyEnabled = body.auto_reply_enabled === true
 
     let maxPer = Number(body.auto_reply_max_per_conversation)
-    if (!Number.isFinite(maxPer)) maxPer = 3
+    if (!Number.isFinite(maxPer)) maxPer = DEFAULT_AUTO_REPLY_MAX_PER_CONVERSATION
     maxPer = Math.min(20, Math.max(1, Math.floor(maxPer)))
 
     // Handoff routing target for auto-reply. A non-empty string must be a
