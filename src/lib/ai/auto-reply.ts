@@ -191,7 +191,7 @@ export async function dispatchInboundToAiReply(
       Boolean(latestCustomerText.trim()) &&
       !/customer sent a voice message, but it could not be transcribed/i.test(latestCustomerText)
     const claimsUnableToHear = (value: string) =>
-      /(?:i\\s+(?:cannot|can.t|can not)\\s+(?:listen|hear)|i\\s+(?:am|.m)\\s+unable\\s+to\\s+(?:listen|hear)|main\\s+(?:aapki?\\s+)?(?:voice|awaaz|audio)\\s*(?:note|message)?\\s*(?:nahi|nahin|ni)\\s*(?:sun|sun sakta|sun sakti)|voice\\s+notes?\\s+(?:nahi|nahin)\\s+sun|please\\s+(?:send|write|type).{0,40}(?:text|message))/i.test(value)
+      /(?:i\s+(?:cannot|can.t|can not)\s+(?:listen|hear)|i\s+(?:am|.m)\s+unable\s+to\s+(?:listen|hear)|main\s+(?:aapki?\s+)?(?:voice|awaaz|audio)\s*(?:note|message)?\s*(?:nahi|nahin|ni)\s*(?:sun|sun sakta|sun sakti)|voice\s+notes?\s+(?:nahi|nahin)\s+sun|please\s+(?:send|write|type).{0,40}(?:text|message))/i.test(value)
 
     if (hasVoiceTranscript && claimsUnableToHear(text)) {
       console.warn('[ai auto-reply] model denied voice-note access despite an available transcript; retrying')
@@ -199,7 +199,7 @@ export async function dispatchInboundToAiReply(
         const retry = await generateReply({
           config,
           systemPrompt: systemPrompt +
-            '\\n\\nCRITICAL CORRECTION: The latest customer voice note has ALREADY been transcribed. Its exact transcript is present as the latest user message. You can read it. Never claim you cannot listen, hear, or understand voice notes, and never ask the customer to type it again. Answer the actual transcript directly in the customer's language, briefly.',
+            '\n\nCRITICAL CORRECTION: The latest customer voice note has ALREADY been transcribed. Its exact transcript is present as the latest user message. You can read it. Never claim you cannot listen, hear, or understand voice notes, and never ask the customer to type it again. Answer the actual transcript directly in the customer's language, briefly.',
           messages,
         })
         text = retry.text
@@ -210,8 +210,8 @@ export async function dispatchInboundToAiReply(
       }
 
       if (claimsUnableToHear(text)) {
-        const hasUrduScript = /[\\u0600-\\u06FF]/.test(latestCustomerText)
-        const looksRomanUrdu = /\\b(?:aap|hai|hain|kya|mujhe|mera|meri|karna|chahiye|kaise|nahi|nahin|sakta|sakti)\\b/i.test(latestCustomerText)
+        const hasUrduScript = /[\u0600-\u06FF]/.test(latestCustomerText)
+        const looksRomanUrdu = /\b(?:aap|hai|hain|kya|mujhe|mera|meri|karna|chahiye|kaise|nahi|nahin|sakta|sakti)\b/i.test(latestCustomerText)
         text = hasUrduScript
           ? 'آپ کی وائس نوٹ کا متن موصول ہو گیا ہے۔ میں اسی کے مطابق مدد کرتا ہوں۔'
           : looksRomanUrdu
