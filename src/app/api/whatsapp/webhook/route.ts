@@ -959,6 +959,7 @@ async function transcribeWhatsAppAudio(
   accessToken: string,
   mimeType: string
 ): Promise<string | null> {
+  let stage = 'resolve-media-url'
   try {
     const { env } = getCloudflareContext() as unknown as {
       env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } }
@@ -968,6 +969,7 @@ async function transcribeWhatsAppAudio(
       console.warn('[voice transcription] skipped audio over 10 MB')
       return null
     }
+    stage = 'download-media'
     const { buffer, contentType } = await downloadMedia({
       downloadUrl: info.url,
       accessToken,
@@ -977,12 +979,17 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // Large V3 Turbo is more accurate for multilingual Urdu/English speech
-    // than the legacy Whisper endpoint. Leave language unset so mixed
-    // Urdu, Roman Urdu-accented speech, and English are auto-detected.
+    // Workers AI's binary input accepts an ArrayBuffer. Passing a JS
+    // number[] here was serialized as a string by the deployed runtime,
+    // which the Whisper schema rejects.
+    stage = 'workers-ai-inference'
     const audioBytes = new Uint8Array(buffer)
+    const audioBinary = audioBytes.buffer.slice(
+      audioBytes.byteOffset,
+      audioBytes.byteOffset + audioBytes.byteLength,
+    ) as ArrayBuffer
     const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: Array.from(audioBytes),
+      audio: audioBinary,
       task: 'transcribe',
       vad_filter: true,
     }) as { text?: string }
@@ -1003,10 +1010,10 @@ async function transcribeWhatsAppAudio(
     })
     return transcript
   } catch (error) {
-    console.error(
-      '[voice transcription] failed:',
-      error instanceof Error ? error.message : error
-    )
+    console.error('[voice transcription] failed:', {
+      stage,
+      message: error instanceof Error ? error.message : String(error),
+    })
     return null
   }
 }
