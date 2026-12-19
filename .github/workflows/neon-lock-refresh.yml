@@ -1,4 +1,4 @@
-name: Refresh Neon lockfile, typecheck and tests
+name: CRM preview CI and build
 on:
   push:
     branches: [shazii-customization]
@@ -35,6 +35,16 @@ jobs:
         run: npm test
       - name: OpenNext Cloudflare build
         run: npm run cf:build
+
+      - name: Upload preview build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shazii-crm-preview-${{ github.sha }}
+          path: |
+            .open-next/worker.js
+            .open-next/assets
+          if-no-files-found: error
+          retention-days: 7
         env:
           NEON_AUTH_BASE_URL: https://example.neon.tech/neondb/auth
           NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
