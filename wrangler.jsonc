@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "shazii-crm-preview",
+  // Keep dashboard-managed runtime values when deploying this preview Worker.
   "keep_vars": true,
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-13",
