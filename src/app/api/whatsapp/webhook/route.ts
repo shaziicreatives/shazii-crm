@@ -976,33 +976,13 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // WhatsApp voice notes are commonly OGG/Opus. Send the original
-    // binary payload to Workers AI first (rather than JSON-encoding every
-    // byte); retain the documented byte-array form as a compatibility
-    // fallback for runtimes/models that reject binary input.
+    // Workers AI Whisper expects an object containing an audio byte array.
+    // Passing the raw Uint8Array is rejected by the model schema, so use
+    // the documented shape directly for WhatsApp OGG/Opus voice notes.
     const audioBytes = new Uint8Array(buffer)
-    let result: { text?: string } | null = null
-    try {
-      result = await env.AI.run('@cf/openai/whisper', audioBytes) as { text?: string }
-    } catch (binaryError) {
-      console.warn(
-        '[voice transcription] binary input failed; retrying byte-array input:',
-        binaryError instanceof Error ? binaryError.message : binaryError
-      )
-    }
-    if (!result?.text?.trim()) {
-      try {
-        result = await env.AI.run('@cf/openai/whisper', {
-          audio: Array.from(audioBytes),
-        }) as { text?: string }
-      } catch (arrayError) {
-        console.error(
-          '[voice transcription] byte-array input failed:',
-          arrayError instanceof Error ? arrayError.message : arrayError
-        )
-        return null
-      }
-    }
+    const result = await env.AI.run('@cf/openai/whisper', {
+      audio: Array.from(audioBytes),
+    }) as { text?: string }
     const transcript = result?.text?.trim()
     if (!transcript) {
       console.warn('[voice transcription] Whisper returned no text', {
