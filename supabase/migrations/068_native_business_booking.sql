@@ -88,9 +88,9 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (ends_at > starts_at),
   FOREIGN KEY (service_id, account_id)
-    REFERENCES public.business_services(id, account_id) ON DELETE SET NULL,
+    REFERENCES public.business_services(id, account_id) ON DELETE SET NULL (service_id),
   FOREIGN KEY (staff_id, account_id)
-    REFERENCES public.business_staff(id, account_id) ON DELETE SET NULL,
+    REFERENCES public.business_staff(id, account_id) ON DELETE SET NULL (staff_id),
   UNIQUE (id, account_id)
 );
 
