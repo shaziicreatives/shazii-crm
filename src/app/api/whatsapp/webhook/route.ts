@@ -981,7 +981,7 @@ async function transcribeWhatsAppAudio(
     // byte); retain the documented byte-array form as a compatibility
     // fallback for runtimes/models that reject binary input.
     const audioBytes = new Uint8Array(buffer)
-    let result: { text?: string }
+    let result: { text?: string } | null = null
     try {
       result = await env.AI.run('@cf/openai/whisper', audioBytes) as { text?: string }
     } catch (binaryError) {
@@ -989,9 +989,19 @@ async function transcribeWhatsAppAudio(
         '[voice transcription] binary input failed; retrying byte-array input:',
         binaryError instanceof Error ? binaryError.message : binaryError
       )
-      result = await env.AI.run('@cf/openai/whisper', {
-        audio: Array.from(audioBytes),
-      }) as { text?: string }
+    }
+    if (!result?.text?.trim()) {
+      try {
+        result = await env.AI.run('@cf/openai/whisper', {
+          audio: Array.from(audioBytes),
+        }) as { text?: string }
+      } catch (arrayError) {
+        console.error(
+          '[voice transcription] byte-array input failed:',
+          arrayError instanceof Error ? arrayError.message : arrayError
+        )
+        return null
+      }
     }
     const transcript = result?.text?.trim()
     if (!transcript) {
