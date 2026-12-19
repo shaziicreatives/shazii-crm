@@ -275,7 +275,7 @@ export async function dispatchInboundToAiReply(
       details?: string | null
       fbtraceId?: string | null
     }
-    console.error('[ai auto-reply] dispatch failed:', {
+    const diagnostic = {
       name: e?.name ?? 'UnknownError',
       message: e?.message ?? String(err),
       code: e?.code ?? null,
@@ -283,7 +283,8 @@ export async function dispatchInboundToAiReply(
       httpStatus: e?.httpStatus ?? null,
       details: e?.details ?? null,
       fbtraceId: e?.fbtraceId ?? null,
-    })
+    }
+    console.error('[ai auto-reply] dispatch failed:', JSON.stringify(diagnostic))
   }
 }
 
@@ -372,6 +373,15 @@ async function showTypingIndicator(
       messageId: inboundMessageId,
     })
   } catch (err) {
-    console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
+    const e = err as Error & { code?: number | string | null; subcode?: number | null; httpStatus?: number | null; details?: string | null; fbtraceId?: string | null }
+    console.warn('[ai auto-reply] typing indicator failed (continuing):', JSON.stringify({
+      name: e?.name ?? 'UnknownError',
+      message: e?.message ?? String(err),
+      code: e?.code ?? null,
+      subcode: e?.subcode ?? null,
+      httpStatus: e?.httpStatus ?? null,
+      details: e?.details ?? null,
+      fbtraceId: e?.fbtraceId ?? null,
+    }))
   }
 }
