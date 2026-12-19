@@ -979,19 +979,15 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // Use the Workers AI binding's structured audio upload shape.
-    // The live model schema accepts audio as either a base64 string or
-    // { body, contentType }; the binding runtime currently rejects the
-    // string branch with error 5006 ("string not in object"). Supplying
-    // bytes plus their actual MIME type avoids that schema mismatch and
-    // lets the model decode WhatsApp's original media container.
+    // The Workers AI binding for this model rejects both base64 strings
+    // and the REST-style { body, contentType } object (5006 schema error).
+    // The binding schema explicitly accepts an array/binary audio payload.
+    // Array<number> is the compatibility form previously accepted by the
+    // Workers AI binding for WhatsApp OGG/Opus voice notes.
     stage = 'workers-ai-inference'
     const audioBytes = new Uint8Array(buffer)
     const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: {
-        body: audioBytes,
-        contentType: contentType || mimeType || 'audio/ogg',
-      },
+      audio: Array.from(audioBytes),
       task: 'transcribe',
       vad_filter: true,
     }) as { text?: string }
