@@ -199,7 +199,7 @@ export async function dispatchInboundToAiReply(
         const retry = await generateReply({
           config,
           systemPrompt: systemPrompt +
-            \`\n\nCRITICAL CORRECTION: The latest customer voice note has ALREADY been transcribed. Its exact transcript is present as the latest user message. You can read it. Never claim you cannot listen, hear, or understand voice notes, and never ask the customer to type it again. Answer the actual transcript directly in the customer's language, briefly.\`,
+            '\n\nCRITICAL CORRECTION: The latest customer voice note has ALREADY been transcribed. Its exact transcript is present as the latest user message. You can read it. Never claim you cannot listen, hear, or understand voice notes, and never ask the customer to type it again. Answer the actual transcript directly in the same language as the customer, briefly.',
           messages,
         })
         text = retry.text
