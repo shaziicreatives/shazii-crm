@@ -113,7 +113,7 @@ export async function dispatchInboundToAiReply(
           userId: configOwnerUserId,
           conversationId,
           contactId,
-          text: 'Maazrat, aapki voice note ka transcript generate nahi ho saka. Bara-e-karam ek dafa dobara voice note bhej dein ya apna message text mein likh dein.',
+          text: 'Maaf kijiye, aapka message poora samajh nahi aa saka. Zara ek baar phir bhej dein?',
           aiGenerated: true,
         })
       } catch (sendError) {
