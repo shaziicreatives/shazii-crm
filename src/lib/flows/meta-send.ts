@@ -53,9 +53,20 @@ export async function loadAccountMetaCredentials(
   if (configErr || !config) {
     throw new Error(t('send.notConfigured'))
   }
-  return {
-    phoneNumberId: config.phone_number_id,
-    accessToken: decrypt(config.access_token),
+  try {
+    const accessToken = decrypt(config.access_token)
+    if (!accessToken) throw new Error('Decrypted WhatsApp access token is empty')
+    return {
+      phoneNumberId: config.phone_number_id,
+      accessToken,
+    }
+  } catch (err) {
+    const e = err as Error
+    console.error('[meta-send] WhatsApp credential decryption failed:', JSON.stringify({
+      name: e?.name ?? 'UnknownError',
+      message: e?.message ?? String(err),
+    }))
+    throw err
   }
 }
 
@@ -124,13 +135,35 @@ export async function engineSendText(
   )
 
   const attempt = async (phone: string): Promise<string> => {
-    const r = await sendTextMessage({
-      phoneNumberId,
-      accessToken,
-      to: phone,
-      text: args.text,
-    })
-    return r.messageId
+    try {
+      const r = await sendTextMessage({
+        phoneNumberId,
+        accessToken,
+        to: phone,
+        text: args.text,
+      })
+      return r.messageId
+    } catch (err) {
+      const e = err as Error & {
+        code?: number | string | null
+        subcode?: number | null
+        type?: string | null
+        httpStatus?: number | null
+        details?: string | null
+        fbtraceId?: string | null
+      }
+      console.error('[meta-send] WhatsApp text send failed:', JSON.stringify({
+        name: e?.name ?? 'UnknownError',
+        message: e?.message ?? String(err),
+        code: e?.code ?? null,
+        subcode: e?.subcode ?? null,
+        type: e?.type ?? null,
+        httpStatus: e?.httpStatus ?? null,
+        details: e?.details ?? null,
+        fbtraceId: e?.fbtraceId ?? null,
+      }))
+      throw err
+    }
   }
 
   const variants = sendTarget.isPhone ? phoneVariants(sanitized) : [sanitized]
