@@ -27,6 +27,8 @@ interface DispatchArgs {
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
   inboundMessageId?: string
+  /** True when this inbound turn originated from a WhatsApp audio message. */
+  isVoiceNote?: boolean
 }
 
 /**
@@ -57,6 +59,7 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
+    isVoiceNote,
   } = args
 
   try {
@@ -177,7 +180,46 @@ export async function dispatchInboundToAiReply(
       })
       return
     }
-    const { text, handoff, usage } = generated
+    let { text, handoff, usage } = generated
+
+    // A voice transcript is already plain text in the conversation context.
+    // Some models still hallucinate that they cannot hear audio; detect and
+    // retry with an explicit correction before anything reaches WhatsApp.
+    const latestCustomerText = latestUserMessage(messages)
+    const hasVoiceTranscript =
+      Boolean(isVoiceNote) &&
+      Boolean(latestCustomerText.trim()) &&
+      !/customer sent a voice message, but it could not be transcribed/i.test(latestCustomerText)
+    const claimsUnableToHear = (value: string) =>
+      /(?:i\\s+(?:cannot|can.t|can not)\\s+(?:listen|hear)|i\\s+(?:am|.m)\\s+unable\\s+to\\s+(?:listen|hear)|main\\s+(?:aapki?\\s+)?(?:voice|awaaz|audio)\\s*(?:note|message)?\\s*(?:nahi|nahin|ni)\\s*(?:sun|sun sakta|sun sakti)|voice\\s+notes?\\s+(?:nahi|nahin)\\s+sun|please\\s+(?:send|write|type).{0,40}(?:text|message))/i.test(value)
+
+    if (hasVoiceTranscript && claimsUnableToHear(text)) {
+      console.warn('[ai auto-reply] model denied voice-note access despite an available transcript; retrying')
+      try {
+        const retry = await generateReply({
+          config,
+          systemPrompt: systemPrompt +
+            '\\n\\nCRITICAL CORRECTION: The latest customer voice note has ALREADY been transcribed. Its exact transcript is present as the latest user message. You can read it. Never claim you cannot listen, hear, or understand voice notes, and never ask the customer to type it again. Answer the actual transcript directly in the customer's language, briefly.',
+          messages,
+        })
+        text = retry.text
+        handoff = retry.handoff
+        usage = retry.usage
+      } catch (retryError) {
+        console.error('[ai auto-reply] voice-note correction retry failed:', retryError)
+      }
+
+      if (claimsUnableToHear(text)) {
+        const hasUrduScript = /[\\u0600-\\u06FF]/.test(latestCustomerText)
+        const looksRomanUrdu = /\\b(?:aap|hai|hain|kya|mujhe|mera|meri|karna|chahiye|kaise|nahi|nahin|sakta|sakti)\\b/i.test(latestCustomerText)
+        text = hasUrduScript
+          ? 'آپ کی وائس نوٹ کا متن موصول ہو گیا ہے۔ میں اسی کے مطابق مدد کرتا ہوں۔'
+          : looksRomanUrdu
+            ? 'Aapki voice note ka message mil gaya hai. Main usi ke mutabiq madad karta hoon.'
+            : 'I received your voice note transcript and will respond to its message.'
+        handoff = false
+      }
+    }
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
