@@ -181,7 +181,6 @@ export async function dispatchInboundToAiReply(
         .from('conversations')
         .update(handoffUpdate)
         .eq('id', conversationId)
-        .eq('account_id', accountId)
         .is('assigned_agent_id', null)
       if (handoffUpdateError) {
         console.error('[ai auto-reply] could not pause conversation for handoff:', handoffUpdateError)

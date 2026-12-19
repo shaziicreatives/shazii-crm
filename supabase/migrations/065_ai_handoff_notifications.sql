@@ -1,6 +1,6 @@
 -- Human-required notifications for AI handoffs.
--- The configured assignee and the rest of the workspace receive one clear
--- alert; manual assignment notifications continue to work as before.
+-- Each workspace owner/admin/agent receives one alert; the notification
+-- stream is deduplicated per user and conversation.
 
 ALTER TABLE public.notifications
   DROP CONSTRAINT IF EXISTS notifications_type_check;
@@ -13,9 +13,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS notifications_human_required_dedupe_idx
   ON public.notifications (account_id, user_id, conversation_id, type)
   WHERE type = 'human_required' AND conversation_id IS NOT NULL;
 
--- Avoid a duplicate "conversation assigned" alert when the AI handoff
--- pauses and assigns the conversation in the same UPDATE. Later manual
--- assignments still generate the normal assignment notification.
+-- The AI pause/assignment is one UPDATE. Suppress only its ordinary
+-- assignment notification; later manual assignments still notify normally.
+-- Keep the account-membership guard from migration 055 intact.
 CREATE OR REPLACE FUNCTION public.notify_conversation_assigned()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -44,6 +44,14 @@ BEGIN
   END IF;
 
   IF auth.uid() IS NOT NULL AND auth.uid() = NEW.assigned_agent_id THEN
+    RETURN NEW;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM profiles
+    WHERE user_id = NEW.assigned_agent_id
+      AND account_id = NEW.account_id
+  ) THEN
     RETURN NEW;
   END IF;
 

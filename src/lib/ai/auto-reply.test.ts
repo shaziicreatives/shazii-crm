@@ -317,7 +317,16 @@ describe('dispatchInboundToAiReply — handoff', () => {
     h.generateReply.mockResolvedValue({ text: '', handoff: true })
     await dispatchInboundToAiReply(ARGS)
     expect(h.engineSendText).not.toHaveBeenCalled()
-    expect(h.state.rpcCalls).toHaveLength(0)
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'notify_ai_handoff',
+        args: {
+          p_conversation_id: 'conv-1',
+          p_account_id: 'acct-1',
+          p_summary: expect.any(String),
+        },
+      },
+    ])
     expect(h.state.updatePayload).toMatchObject({ ai_autoreply_disabled: true })
     expect(h.state.updatePayload?.ai_handoff_summary).toContain(
       'AI agent handed off',
@@ -334,6 +343,16 @@ describe('dispatchInboundToAiReply — handoff', () => {
       ai_autoreply_disabled: true,
       assigned_agent_id: 'agent-7',
     })
+    expect(h.state.rpcCalls).toEqual([
+      {
+        name: 'notify_ai_handoff',
+        args: {
+          p_conversation_id: 'conv-1',
+          p_account_id: 'acct-1',
+          p_summary: expect.any(String),
+        },
+      },
+    ])
   })
 
   it('assigns the handoff agent only while the thread is still unassigned', async () => {
@@ -341,10 +360,11 @@ describe('dispatchInboundToAiReply — handoff', () => {
     h.generateReply.mockResolvedValue({ text: '', handoff: true })
     await dispatchInboundToAiReply(ARGS)
     const pause = h.state.updates.find((u) => 'ai_autoreply_disabled' in u.payload)
-    const assign = h.state.updates.find((u) => 'assigned_agent_id' in u.payload)
-    expect(pause?.payload).not.toHaveProperty('assigned_agent_id')
-    expect(pause?.isNull).toEqual([])
-    expect(assign?.payload).toEqual({ assigned_agent_id: 'agent-7' })
-    expect(assign?.isNull).toEqual(['assigned_agent_id'])
+    expect(pause?.payload).toMatchObject({
+      ai_autoreply_disabled: true,
+      assigned_agent_id: 'agent-7',
+    })
+    expect(pause?.isNull).toEqual(['assigned_agent_id'])
+    expect(h.state.updates).toHaveLength(1)
   })
 })
