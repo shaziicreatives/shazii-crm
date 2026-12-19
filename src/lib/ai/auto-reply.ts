@@ -265,7 +265,25 @@ export async function dispatchInboundToAiReply(
       aiGenerated: true,
     })
   } catch (err) {
-    console.error('[ai auto-reply] dispatch failed:', err)
+    // Cloudflare's structured logger can reduce Error objects to their
+    // minified stack only. Emit the actionable fields explicitly; never
+    // include the access token or request Authorization header.
+    const e = err as Error & {
+      code?: number | string | null
+      subcode?: number | null
+      httpStatus?: number | null
+      details?: string | null
+      fbtraceId?: string | null
+    }
+    console.error('[ai auto-reply] dispatch failed:', {
+      name: e?.name ?? 'UnknownError',
+      message: e?.message ?? String(err),
+      code: e?.code ?? null,
+      subcode: e?.subcode ?? null,
+      httpStatus: e?.httpStatus ?? null,
+      details: e?.details ?? null,
+      fbtraceId: e?.fbtraceId ?? null,
+    })
   }
 }
 
