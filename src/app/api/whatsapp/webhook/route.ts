@@ -955,7 +955,8 @@ async function processMessage(
  */
 async function transcribeWhatsAppAudio(
   mediaId: string,
-  accessToken: string
+  accessToken: string,
+  mimeType: string
 ): Promise<string | null> {
   try {
     const { env } = getCloudflareContext() as unknown as {
@@ -966,7 +967,7 @@ async function transcribeWhatsAppAudio(
       console.warn('[voice transcription] skipped audio over 10 MB')
       return null
     }
-    const { buffer } = await downloadMedia({
+    const { buffer, contentType } = await downloadMedia({
       downloadUrl: info.url,
       accessToken,
     })
@@ -974,14 +975,39 @@ async function transcribeWhatsAppAudio(
       console.warn('[voice transcription] skipped downloaded audio over 10 MB')
       return null
     }
-    const result = await env.AI.run('@cf/openai/whisper', {
-      audio: Array.from(new Uint8Array(buffer)),
-    }) as { text?: string }
+
+    // WhatsApp voice notes are commonly OGG/Opus. Send the original
+    // binary payload to Workers AI first (rather than JSON-encoding every
+    // byte); retain the documented byte-array form as a compatibility
+    // fallback for runtimes/models that reject binary input.
+    const audioBytes = new Uint8Array(buffer)
+    let result: { text?: string }
+    try {
+      result = await env.AI.run('@cf/openai/whisper', audioBytes) as { text?: string }
+    } catch (binaryError) {
+      console.warn(
+        '[voice transcription] binary input failed; retrying byte-array input:',
+        binaryError instanceof Error ? binaryError.message : binaryError
+      )
+      result = await env.AI.run('@cf/openai/whisper', {
+        audio: Array.from(audioBytes),
+      }) as { text?: string }
+    }
     const transcript = result?.text?.trim()
     if (!transcript) {
-      console.warn('[voice transcription] Whisper returned no text')
+      console.warn('[voice transcription] Whisper returned no text', {
+        mimeType,
+        downloadedContentType: contentType,
+        bytes: buffer.byteLength,
+      })
       return null
     }
+    console.info('[voice transcription] success', {
+      mimeType,
+      downloadedContentType: contentType,
+      bytes: buffer.byteLength,
+      characters: transcript.length,
+    })
     return transcript
   } catch (error) {
     console.error(
@@ -1139,7 +1165,11 @@ async function parseMessageContent(
     case 'audio':
       if (message.audio?.id) {
         const mediaUrl = await verifyAndBuildUrl(message.audio.id)
-        const transcript = await transcribeWhatsAppAudio(message.audio.id, accessToken)
+        const transcript = await transcribeWhatsAppAudio(
+          message.audio.id,
+          accessToken,
+          message.audio.mime_type
+        )
         return {
           ...empty,
           contentText: transcript,
