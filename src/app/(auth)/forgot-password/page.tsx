@@ -6,13 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { MessageSquare, CheckCircle, ArrowLeft } from "lucide-react";
+import { CheckCircle, MessageSquare, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
-const ACCOUNT_EMAIL = "imat2025maths@gmail.com";
-
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState(ACCOUNT_EMAIL);
+  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -22,13 +20,16 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
     try {
-      const { error } = await createClient().auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: window.location.origin + "/reset-password",
-      });
+      const callbackUrl = new URL("/auth/callback", window.location.origin);
+      callbackUrl.searchParams.set("next", "/reset-password");
+      const { error } = await createClient().auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: callbackUrl.toString() },
+      );
       if (error) throw error;
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send the password reset code.");
+      setError(err instanceof Error ? err.message : "Could not send the password reset link.");
     } finally {
       setLoading(false);
     }
@@ -46,8 +47,8 @@ export default function ForgotPasswordPage() {
           </CardTitle>
           <CardDescription className="text-muted-foreground">
             {success
-              ? `A password reset code has been requested for ${email}. Check your inbox and Spam folder.`
-              : "Enter your account email. We’ll send you a one-time reset code."}
+              ? `If an account exists for ${email}, a reset link has been requested. Open it in this same browser, then choose a new password. Also check Spam/Junk.`
+              : "Enter the email address used for your CRM account. We’ll request a secure password reset link."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -56,17 +57,20 @@ export default function ForgotPasswordPage() {
               {error && <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</div>}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="email" className="text-muted-foreground">Account email</Label>
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="Enter your account email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
               </div>
               <Button type="submit" disabled={loading} className="mt-2 h-10 w-full">
-                {loading ? "Sending..." : "Send reset code"}
+                {loading ? "Sending..." : "Send reset link"}
               </Button>
             </form>
-          )}
-          {success && (
-            <Link href="/reset-password">
-              <Button className="w-full">Enter reset code</Button>
-            </Link>
           )}
           <Link href="/login" className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-4 w-4" /> Back to sign in
