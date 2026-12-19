@@ -50,14 +50,35 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     case 'cloudflare_workers_ai': {
       try {
         const { env } = getCloudflareContext() as unknown as { env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } } }
-        const response = await env.AI.run(config.model, {
+        const raw = await env.AI.run(config.model, {
           messages: [{ role: 'system', content: systemPrompt }, ...messages],
-          max_tokens: 1024,
-        }) as { response?: string }
-        if (!response?.response?.trim()) {
-          throw new AiError('Cloudflare Workers AI returned an empty response.', { code: 'empty_response' })
+          max_completion_tokens: 1024,
+          // Gemma 4 enables reasoning by default. Disable it for concise
+          // customer-support replies and a predictable text response.
+          chat_template_kwargs: { enable_thinking: false },
+        }) as {
+          response?: string
+          choices?: Array<{ message?: { content?: string | null } }>
         }
-        result = { text: response.response, usage: null }
+
+        // Older Workers AI chat models return { response: string };
+        // newer OpenAI-compatible models (including Gemma 4) return
+        // { choices: [{ message: { content: string } }] }.
+        const generatedText =
+          typeof raw?.response === 'string'
+            ? raw.response
+            : raw?.choices
+                ?.map((choice) => choice.message?.content ?? '')
+                .join('')
+                .trim()
+
+        if (!generatedText?.trim()) {
+          throw new AiError(
+            'Cloudflare Workers AI returned an empty response. Check the selected model and its output format.',
+            { code: 'empty_response' },
+          )
+        }
+        result = { text: generatedText, usage: null }
       } catch (err) {
         if (err instanceof AiError) throw err
         const message = err instanceof Error ? err.message : String(err)
