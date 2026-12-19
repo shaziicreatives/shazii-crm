@@ -2354,14 +2354,16 @@
     "assignedBody": "{actor} assigned you a conversation with {contact}",
     "unknownActor": "Someone",
     "unknownContact": "a contact",
+    "humanRequiredTitle": "Human assistance required",
+    "humanRequiredBody": "The AI assistant needs a team member to take over.",
     "title": "Notifications",
-    "description": "Conversations other teammates assign to you show up here.",
+    "description": "Assignments and conversations needing human help appear here.",
     "markAllRead": "Mark all as read",
     "markReadFailed": "Failed to mark notification as read",
     "markAllFailed": "Failed to mark all as read",
     "retry": "Retry",
     "emptyTitle": "No notifications yet",
-    "emptyDesc": "You'll see an alert here when someone assigns you a conversation.",
+    "emptyDesc": "You'll see an alert when someone assigns a conversation or the AI needs a human.",
     "unread": "Unread"
   },
   "Agents": {

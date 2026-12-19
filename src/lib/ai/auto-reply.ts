@@ -168,18 +168,36 @@ export async function dispatchInboundToAiReply(
         messages,
         replyCount: conv.ai_reply_count ?? 0,
       })
-      await db
-        .from('conversations')
-        .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
-        .eq('id', conversationId)
-      // Only set the assignee when a target is configured AND the thread
-      // isn't already owned — never stomp an existing human assignment.
+      // Pause and optionally assign in one atomic update. This preserves
+      // any human assignment that may have raced the model call.
+      const handoffUpdate: Record<string, unknown> = {
+        ai_autoreply_disabled: true,
+        ai_handoff_summary: summary,
+      }
       if (config.handoffAgentId) {
-        await db
-          .from('conversations')
-          .update({ assigned_agent_id: config.handoffAgentId })
-          .eq('id', conversationId)
-          .is('assigned_agent_id', null)
+        handoffUpdate.assigned_agent_id = config.handoffAgentId
+      }
+      const { error: handoffUpdateError } = await db
+        .from('conversations')
+        .update(handoffUpdate)
+        .eq('id', conversationId)
+        .eq('account_id', accountId)
+        .is('assigned_agent_id', null)
+      if (handoffUpdateError) {
+        console.error('[ai auto-reply] could not pause conversation for handoff:', handoffUpdateError)
+        return
+      }
+
+      // Notify every owner/admin/agent in the workspace. The configured
+      // assignee is included too; the database trigger suppresses the
+      // ordinary assignment alert for this exact AI-handoff update.
+      const { error: handoffNotifyError } = await db.rpc('notify_ai_handoff', {
+        p_conversation_id: conversationId,
+        p_account_id: accountId,
+        p_summary: summary,
+      })
+      if (handoffNotifyError) {
+        console.error('[ai auto-reply] could not create human-required notifications:', handoffNotifyError)
       }
       return
     }

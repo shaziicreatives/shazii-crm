@@ -7,6 +7,12 @@ export function notificationText(
   names: { actor?: string | null; contact?: string | null },
   t: Translate
 ): { title: string; body: string | undefined } {
+  if (notification.type === 'human_required') {
+    return {
+      title: t('humanRequiredTitle'),
+      body: notification.body || t('humanRequiredBody'),
+    };
+  }
   if (notification.type !== 'conversation_assigned') {
     return { title: notification.title, body: notification.body };
   }
