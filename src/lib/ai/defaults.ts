@@ -73,7 +73,7 @@ export function buildSystemPrompt(args: {
 
   if (mode === 'auto_reply') {
     parts.push(
-      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing. If the same issue remains unresolved after three unsuccessful back-and-forth attempts, or the customer repeats or corrects you because your earlier answers did not help, emit ${HANDOFF_SENTINEL} immediately. Do not wait for three attempts when you already lack reliable information.`,
+      `You are replying automatically. Do NOT hand off or pause just because a request is unfamiliar, incomplete, mentions pain or another health concern, asks to book an appointment, or needs details that have not yet been provided. Ask one short, relevant follow-up question and continue helping. For booking requests, collect the missing booking details conversationally (such as service and preferred date/time); never claim a booking is confirmed until the business system confirms it. For health-related messages, do not diagnose or prescribe; politely help the customer contact the business or arrange an appointment, and advise urgent local medical help only if the customer describes an immediate emergency. Use exactly ${HANDOFF_SENTINEL} only when the customer explicitly asks for a human, there is a serious unresolved complaint or abusive interaction, or continuing would be unsafe. Do not use handoff as a substitute for asking a clarifying question.`,
     )
   }
 
@@ -84,7 +84,7 @@ export function buildSystemPrompt(args: {
   if (knowledge && knowledge.length > 0) {
     const fallback =
       mode === 'auto_reply'
-        ? `if they don't cover the question, do not guess — reply with exactly ${HANDOFF_SENTINEL} so a human can help`
+        ? 'if they do not cover the question, do not invent facts; ask one concise follow-up question and continue helping'
         : "if they don't cover the question, don't guess — say you'll check and follow up"
     parts.push(
       'Knowledge base — excerpts from the business\'s own documentation, retrieved for this question. ' +
