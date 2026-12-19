@@ -23,7 +23,6 @@ import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
-import { dispatchInboundToAppointmentBooking } from '@/lib/appointments/ultimate-esthetics'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
   applyBroadcastRecipientStatus,
@@ -838,17 +837,6 @@ async function processMessage(
   })
   const flowConsumed = flowResult.consumed
   const inboundText = contentText ?? message.text?.body ?? ''
-  const appointmentConsumed = flowConsumed
-    ? false
-    : await dispatchInboundToAppointmentBooking({
-        accountId,
-        userId: configOwnerUserId,
-        conversationId: conversation.id,
-        contactId: contactRecord.id,
-        text: inboundText,
-        interactiveReplyId,
-      })
-
   // Fire any automations that react to this webhook event. All dispatches
   // run here (not earlier) so the contact, conversation, and inbound
   // message all exist before any step — including send_message — runs.
@@ -862,7 +850,7 @@ async function processMessage(
   // BEFORE the trigger dispatch so the message that parks a run can
   // never also resume it. Flows still win: only checked if no flow
   // consumed the message. Never throws.
-  const automationConsumed = flowConsumed || appointmentConsumed
+  const automationConsumed = flowConsumed
     ? false
     : await resumeAwaitingReply({
         accountId,
@@ -873,7 +861,7 @@ async function processMessage(
           interactive_reply_id: interactiveReplyId ?? undefined,
         },
       })
-  const contentConsumed = flowConsumed || appointmentConsumed || automationConsumed
+  const contentConsumed = flowConsumed || automationConsumed
 
   const automationTriggers: (
     | 'new_contact_created'
