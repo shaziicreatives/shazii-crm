@@ -440,9 +440,28 @@ export async function sendMessageToConversation(
 
     if (lastError) throw lastError;
   } catch (err) {
+    const e = err as Error & {
+      code?: number | null
+      subcode?: number | null
+      type?: string | null
+      httpStatus?: number | null
+      details?: string | null
+      fbtraceId?: string | null
+    }
     const message =
-      err instanceof Error ? err.message : 'Unknown Meta API error';
-    console.error('[send-message] Meta send failed for all variants:', message);
+      err instanceof Error ? err.message : 'Unknown Meta API error'
+    // Keep Meta's diagnostic envelope in logs so permission/token errors
+    // can be distinguished from recipient and payload errors.
+    console.error('[send-message] Meta send failed for all variants:', {
+      message,
+      name: e?.name ?? 'UnknownError',
+      code: e?.code ?? null,
+      subcode: e?.subcode ?? null,
+      type: e?.type ?? null,
+      httpStatus: e?.httpStatus ?? null,
+      details: e?.details ?? null,
+      fbtraceId: e?.fbtraceId ?? null,
+    })
     throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
   }
 
