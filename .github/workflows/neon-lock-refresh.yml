@@ -11,6 +11,10 @@ on:
       - tsconfig.json
       - postcss.config.mjs
       - .github/workflows/neon-lock-refresh.yml
+concurrency:
+  group: shazii-crm-preview-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   install-and-check:
     if: ${{ !contains(github.event.head_commit.message, '[lock-refresh]') }}
@@ -35,6 +39,15 @@ jobs:
         run: npm test
       - name: OpenNext Cloudflare build
         run: npm run cf:build
+        env:
+          NEON_AUTH_BASE_URL: https://example.neon.tech/neondb/auth
+          NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          NEON_DATA_API_URL: https://example.neon.tech/neondb/rest/v1
+          NEXT_PUBLIC_NEON_AUTH_URL: https://example.neon.tech/neondb/auth
+          NEXT_PUBLIC_NEON_DATA_API_URL: https://example.neon.tech/neondb/rest/v1
+          NEXT_PUBLIC_SITE_URL: https://shazii-crm-preview.shaziicreatives.workers.dev
+          DATABASE_URL: postgresql://neon:placeholder@localhost:5432/neondb
+          MEDIA_URL_SECRET: abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
       - name: Upload preview build artifact
         uses: actions/upload-artifact@v4
@@ -45,15 +58,6 @@ jobs:
             .open-next/assets
           if-no-files-found: error
           retention-days: 7
-        env:
-          NEON_AUTH_BASE_URL: https://example.neon.tech/neondb/auth
-          NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-          NEON_DATA_API_URL: https://example.neon.tech/neondb/rest/v1
-          NEXT_PUBLIC_NEON_AUTH_URL: https://example.neon.tech/neondb/auth
-          NEXT_PUBLIC_NEON_DATA_API_URL: https://example.neon.tech/neondb/rest/v1
-          NEXT_PUBLIC_SITE_URL: https://shazii-crm-preview.shaziicreatives.workers.dev
-          DATABASE_URL: postgresql://neon:placeholder@localhost:5432/neondb
-          MEDIA_URL_SECRET: abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       - name: Commit updated lockfile
         run: |
           if ! git diff --quiet -- package-lock.json; then
