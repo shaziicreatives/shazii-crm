@@ -295,7 +295,7 @@ describe('dispatchInboundToAiReply — typing indicator (#527)', () => {
     )
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('typing indicator failed'),
-      expect.any(Error),
+      expect.stringContaining('"message":"Meta API error: 400"'),
     )
     warn.mockRestore()
   })
