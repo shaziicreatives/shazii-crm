@@ -976,12 +976,14 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // Workers AI Whisper expects an object containing an audio byte array.
-    // Passing the raw Uint8Array is rejected by the model schema, so use
-    // the documented shape directly for WhatsApp OGG/Opus voice notes.
+    // Large V3 Turbo is more accurate for multilingual Urdu/English speech
+    // than the legacy Whisper endpoint. Leave language unset so mixed
+    // Urdu, Roman Urdu-accented speech, and English are auto-detected.
     const audioBytes = new Uint8Array(buffer)
-    const result = await env.AI.run('@cf/openai/whisper', {
+    const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
       audio: Array.from(audioBytes),
+      task: 'transcribe',
+      vad_filter: true,
     }) as { text?: string }
     const transcript = result?.text?.trim()
     if (!transcript) {
