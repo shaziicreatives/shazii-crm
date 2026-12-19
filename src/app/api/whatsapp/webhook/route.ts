@@ -979,21 +979,19 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // Whisper Large V3 Turbo expects audio as a base64-encoded string
-    // (or a supported binary upload). Passing ArrayBuffer through the
-    // Workers AI binding can produce an empty/invalid inference payload.
-    // Encode in small chunks to avoid argument-size limits on long notes.
+    // Use the Workers AI binding's structured audio upload shape.
+    // The live model schema accepts audio as either a base64 string or
+    // { body, contentType }; the binding runtime currently rejects the
+    // string branch with error 5006 ("string not in object"). Supplying
+    // bytes plus their actual MIME type avoids that schema mismatch and
+    // lets the model decode WhatsApp's original media container.
     stage = 'workers-ai-inference'
     const audioBytes = new Uint8Array(buffer)
-    let binary = ''
-    const chunkSize = 0x8000
-    for (let offset = 0; offset < audioBytes.length; offset += chunkSize) {
-      const chunk = audioBytes.subarray(offset, Math.min(offset + chunkSize, audioBytes.length))
-      binary += String.fromCharCode(...chunk)
-    }
-    const audioBase64 = btoa(binary)
     const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: audioBase64,
+      audio: {
+        body: audioBytes,
+        contentType: contentType || mimeType || 'audio/ogg',
+      },
       task: 'transcribe',
       vad_filter: true,
     }) as { text?: string }
