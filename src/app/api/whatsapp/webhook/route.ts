@@ -979,17 +979,21 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // Workers AI's binary input accepts an ArrayBuffer. Passing a JS
-    // number[] here was serialized as a string by the deployed runtime,
-    // which the Whisper schema rejects.
+    // Whisper Large V3 Turbo expects audio as a base64-encoded string
+    // (or a supported binary upload). Passing ArrayBuffer through the
+    // Workers AI binding can produce an empty/invalid inference payload.
+    // Encode in small chunks to avoid argument-size limits on long notes.
     stage = 'workers-ai-inference'
     const audioBytes = new Uint8Array(buffer)
-    const audioBinary = audioBytes.buffer.slice(
-      audioBytes.byteOffset,
-      audioBytes.byteOffset + audioBytes.byteLength,
-    ) as ArrayBuffer
+    let binary = ''
+    const chunkSize = 0x8000
+    for (let offset = 0; offset < audioBytes.length; offset += chunkSize) {
+      const chunk = audioBytes.subarray(offset, Math.min(offset + chunkSize, audioBytes.length))
+      binary += String.fromCharCode(...chunk)
+    }
+    const audioBase64 = btoa(binary)
     const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: audioBinary,
+      audio: audioBase64,
       task: 'transcribe',
       vad_filter: true,
     }) as { text?: string }
