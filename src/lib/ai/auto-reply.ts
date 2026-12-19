@@ -99,6 +99,29 @@ export async function dispatchInboundToAiReply(
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
 
+    // Never let the language model invent an answer when transcription
+    // failed. Send an honest, short retry request instead.
+    const latestInboundText = latestUserMessage(messages)
+    if (
+      isVoiceNote &&
+      /customer sent a voice message, but it could not be transcribed/i.test(latestInboundText)
+    ) {
+      console.warn('[ai auto-reply] voice note has no transcript; asking customer to resend')
+      try {
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+          text: 'Maazrat, aapki voice note ka transcript generate nahi ho saka. Bara-e-karam ek dafa dobara voice note bhej dein ya apna message text mein likh dein.',
+          aiGenerated: true,
+        })
+      } catch (sendError) {
+        console.error('[ai auto-reply] voice transcription fallback send failed:', sendError)
+      }
+      return
+    }
+
     // The reply cap is a safety ceiling, not a silent stop. When reached,
     // pause the bot and alert the team so the customer is not abandoned.
     if ((conv.ai_reply_count ?? 0) >= config.autoReplyMaxPerConversation) {
