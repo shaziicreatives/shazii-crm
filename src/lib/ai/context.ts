@@ -33,9 +33,10 @@ export async function buildConversationContext(
 
   const rows = ((data ?? []) as DbMessage[]).reverse()
   return rows
-    .filter((m) => m.content_text && m.content_text.trim())
+    .filter((m) => (m.content_text && m.content_text.trim()) || m.content_type === 'audio')
     .map((m) => ({
       role: m.sender_type === 'customer' ? 'user' : 'assistant',
-      content: m.content_text!.trim(),
+      content: m.content_text?.trim() ||
+        'The customer sent a voice message, but it could not be transcribed. Politely ask them to send the message as text.',
     }))
 }
