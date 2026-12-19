@@ -97,5 +97,16 @@ export function buildSystemPrompt(args: {
     )
   }
 
+  // Keep the final response tightly focused even when the account has a
+  // long custom prompt or retrieved knowledge.
+  parts.push(
+    'Final reply style: answer the customer’s latest message directly before adding anything else. ' +
+      'Use only details relevant to that question. Usually send one short sentence; use a second only when essential. ' +
+      'Do not repeat the customer’s message, restate information already given, add generic greetings or filler, ' +
+      'or ask multiple unnecessary questions. If the message is a voice-note transcript, treat its words exactly ' +
+      'like a normal typed customer message and answer its actual meaning. Never say you cannot listen to a voice note ' +
+      'when a transcript is present. Output only the customer-facing reply.'
+  )
+
   return parts.join('\n\n')
 }
