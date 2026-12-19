@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server'
+import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { supabaseAdmin } from '@/lib/neon/admin-client'
 import { neonMediaStorage } from '@/lib/neon/storage'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
@@ -918,7 +919,7 @@ async function processMessage(
   // the account has enabled it. Awaited inside `after()` (same reason as
   // the webhook dispatch below); `dispatchInboundToAiReply` owns its
   // eligibility gates + try/catch and never throws.
-  if (!contentConsumed && !interactiveReplyId && inboundText.trim()) {
+  if (!contentConsumed && !interactiveReplyId && (inboundText.trim() || contentType === 'audio')) {
     await dispatchInboundToAiReply({
       accountId,
       conversationId: conversation.id,
@@ -944,6 +945,51 @@ async function processMessage(
     content_type: contentType,
     text: contentText,
   })
+}
+
+
+/**
+ * Convert an inbound WhatsApp voice note to text with Cloudflare Workers AI.
+ * The transcript is stored alongside the original audio so the inbox keeps
+ * its playable voice note while the AI assistant can understand the words.
+ */
+async function transcribeWhatsAppAudio(
+  mediaId: string,
+  accessToken: string
+): Promise<string | null> {
+  try {
+    const { env } = getCloudflareContext() as unknown as {
+      env: { AI: { run: (model: string, input: unknown) => Promise<unknown> } }
+    }
+    const info = await getMediaUrl({ mediaId, accessToken })
+    if (typeof info.fileSize === 'number' && info.fileSize > 10 * 1024 * 1024) {
+      console.warn('[voice transcription] skipped audio over 10 MB')
+      return null
+    }
+    const { buffer } = await downloadMedia({
+      downloadUrl: info.url,
+      accessToken,
+    })
+    if (buffer.byteLength > 10 * 1024 * 1024) {
+      console.warn('[voice transcription] skipped downloaded audio over 10 MB')
+      return null
+    }
+    const result = await env.AI.run('@cf/openai/whisper', {
+      audio: Array.from(new Uint8Array(buffer)),
+    }) as { text?: string }
+    const transcript = result?.text?.trim()
+    if (!transcript) {
+      console.warn('[voice transcription] Whisper returned no text')
+      return null
+    }
+    return transcript
+  } catch (error) {
+    console.error(
+      '[voice transcription] failed:',
+      error instanceof Error ? error.message : error
+    )
+    return null
+  }
 }
 
 async function parseMessageContent(
@@ -1092,9 +1138,12 @@ async function parseMessageContent(
 
     case 'audio':
       if (message.audio?.id) {
+        const mediaUrl = await verifyAndBuildUrl(message.audio.id)
+        const transcript = await transcribeWhatsAppAudio(message.audio.id, accessToken)
         return {
           ...empty,
-          mediaUrl: await verifyAndBuildUrl(message.audio.id),
+          contentText: transcript,
+          mediaUrl,
           mediaType: message.audio.mime_type,
         }
       }
