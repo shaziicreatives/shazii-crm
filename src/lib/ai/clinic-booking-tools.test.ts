@@ -1,0 +1,269 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  generateClinicAwareReply,
+  hasExplicitBookingConfirmation,
+  requestClinicBookingTool,
+  type ClinicBookingToolContext,
+} from './clinic-booking-tools';
+import { guardUnverifiedAppointmentClaims } from './booking-safety';
+import type { AiConfig } from './types';
+
+const h = vi.hoisted(() => ({
+  env: {
+    UE_BASE_URL: '',
+    ULTIMATE_ESTHETICS_CONNECTOR_TOKEN: '',
+  },
+  generateReply: vi.fn(),
+}));
+
+vi.mock('@opennextjs/cloudflare', () => ({
+  getCloudflareContext: () => ({ env: h.env }),
+}));
+vi.mock('./generate', () => ({ generateReply: h.generateReply }));
+
+const AI_CONFIG: AiConfig = {
+  provider: 'openai',
+  model: 'test',
+  baseUrl: null,
+  apiKey: 'key',
+  systemPrompt: null,
+  isActive: true,
+  autoReplyEnabled: true,
+  autoReplyMaxPerConversation: 10,
+  handoffAgentId: null,
+  embeddingsApiKey: null,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.env.UE_BASE_URL = '';
+  h.env.ULTIMATE_ESTHETICS_CONNECTOR_TOKEN = '';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Ultimate Esthetics booking connector', () => {
+  it('requires an affirmative answer to the exact date/time confirmation', () => {
+    expect(
+      hasExplicitBookingConfirmation(
+        [
+          {
+            role: 'assistant',
+            content:
+              '2027-01-05 at 11:00. Would you like me to submit this request?',
+          },
+          { role: 'user', content: 'Yes, I confirm.' },
+        ],
+        '2027-01-05',
+        11
+      )
+    ).toBe(true);
+
+    expect(
+      hasExplicitBookingConfirmation(
+        [
+          {
+            role: 'assistant',
+            content: 'Would you like me to submit this request?',
+          },
+          { role: 'user', content: 'Yes, please.' },
+        ],
+        '2027-01-05',
+        11
+      )
+    ).toBe(false);
+
+    expect(
+      hasExplicitBookingConfirmation(
+        [
+          {
+            role: 'assistant',
+            content:
+              '2027-01-05 at 11:00. Would you like me to submit this request?',
+          },
+          { role: 'user', content: 'Yes, but not yet.' },
+        ],
+        '2027-01-05',
+        11
+      )
+    ).toBe(false);
+  });
+
+  it('sends the portal booking contract and creates only a pending request', async () => {
+    const contactQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { name: 'Ada', phone: '923485138835' },
+        error: null,
+      }),
+    };
+    const db = { from: vi.fn(() => contactQuery) } as unknown as SupabaseClient;
+    const context: ClinicBookingToolContext = {
+      db,
+      accountId: 'account-1',
+      contactId: 'contact-1',
+      inboundMessageId: 'wamid.confirmed-1',
+      messages: [
+        {
+          role: 'assistant',
+          content:
+            '2027-01-05 at 11:00. Would you like me to submit this request?',
+        },
+        { role: 'user', content: 'Yes, please.' },
+      ],
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json(
+          { ok: true, appointment: { id: 21, status: 'pending' } },
+          { status: 201 }
+        )
+      );
+
+    const result = await requestClinicBookingTool(
+      {
+        url: 'https://clinic.example/api/agent/booking',
+        token: 't'.repeat(40),
+      },
+      {
+        action: 'book',
+        doctor_id: 2,
+        date: '2027-01-05',
+        time: 11,
+        treatment: 'Consultation',
+      },
+      context,
+      fetcher
+    );
+
+    expect(result).toEqual({
+      result: {
+        ok: true,
+        appointment: { status: 'pending', date: '2027-01-05', time: 11 },
+      },
+      bookingCreated: true,
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://clinic.example/api/agent/booking',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${'t'.repeat(40)}`,
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          action: 'book',
+          name: 'Ada',
+          phone: '+923485138835',
+          doctor_id: 2,
+          date: '2027-01-05',
+          time: 11,
+          external_booking_id: 'shazii-crm:wamid.confirmed-1',
+          treatment: 'Consultation',
+          conversation_transcript:
+            'Clinic: 2027-01-05 at 11:00. Would you like me to submit this request?\nCustomer: Yes, please.',
+        }),
+      })
+    );
+  });
+
+  it('does not send a booking when the customer has not confirmed', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const context: ClinicBookingToolContext = {
+      db: {} as SupabaseClient,
+      accountId: 'account-1',
+      contactId: 'contact-1',
+      inboundMessageId: 'wamid.unconfirmed-1',
+      messages: [
+        {
+          role: 'assistant',
+          content:
+            '2027-01-05 at 11:00. Would you like me to submit this request?',
+        },
+        { role: 'user', content: 'Maybe later.' },
+      ],
+    };
+
+    const result = await requestClinicBookingTool(
+      {
+        url: 'https://clinic.example/api/agent/booking',
+        token: 't'.repeat(40),
+      },
+      { action: 'book', doctor_id: 2, date: '2027-01-05', time: 11 },
+      context,
+      fetcher
+    );
+
+    expect(result.bookingCreated).toBe(false);
+    expect(result.result.ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('uses the shared AI reply path to execute a confirmed pending booking', async () => {
+    h.env.UE_BASE_URL = 'https://clinic.example';
+    h.env.ULTIMATE_ESTHETICS_CONNECTOR_TOKEN = 't'.repeat(40);
+    h.generateReply
+      .mockResolvedValueOnce({
+        text: '[[UE_CLINIC_TOOL]]{"action":"book","doctor_id":2,"date":"2027-01-05","time":11,"treatment":"Consultation"}',
+        handoff: false,
+        usage: null,
+      })
+      .mockResolvedValueOnce({
+        text: 'Your appointment is confirmed for Monday.',
+        handoff: false,
+        usage: null,
+      });
+
+    const contactQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { name: 'Ada', phone: '923485138835' },
+        error: null,
+      }),
+    };
+    const context: ClinicBookingToolContext = {
+      db: { from: vi.fn(() => contactQuery) } as unknown as SupabaseClient,
+      accountId: 'account-1',
+      contactId: 'contact-1',
+      inboundMessageId: 'wamid.confirmed-1',
+      messages: [
+        {
+          role: 'assistant',
+          content:
+            '2027-01-05 at 11:00. Would you like me to submit this request?',
+        },
+        { role: 'user', content: 'Yes, please.' },
+      ],
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json(
+          { ok: true, appointment: { id: 21, status: 'pending' } },
+          { status: 201 }
+        )
+      );
+    vi.stubGlobal('fetch', fetcher);
+
+    const reply = await generateClinicAwareReply({
+      config: AI_CONFIG,
+      systemPrompt: 'Base prompt',
+      messages: context.messages,
+      context,
+    });
+
+    expect(reply.bookingCreated).toBe(true);
+    expect(reply.result.text).toContain('confirmed');
+    expect(
+      guardUnverifiedAppointmentClaims(reply.result.text, 'pending')
+    ).toContain('pending clinic review');
+    expect(h.generateReply).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+});

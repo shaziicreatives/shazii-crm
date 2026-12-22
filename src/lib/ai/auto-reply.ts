@@ -7,6 +7,8 @@ import { buildSystemPrompt } from './defaults'
 import { buildHandoffSummary } from './handoff'
 import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
+import { guardUnverifiedAppointmentClaims } from './booking-safety'
+import { generateClinicAwareReply } from './clinic-booking-tools'
 import type { ChatMessage } from './types'
 import {
   engineSendText,
@@ -185,12 +187,24 @@ export async function dispatchInboundToAiReply(
     })
 
     let generated: Awaited<ReturnType<typeof generateReply>>
+    let bookingCreated = false
+    let verifiedAvailability: { date: string; hours: number[] } | undefined
     try {
-      generated = await generateReply({
+      const clinicReply = await generateClinicAwareReply({
         config,
         systemPrompt,
         messages,
+        context: {
+          db,
+          accountId,
+          contactId,
+          inboundMessageId,
+          messages,
+        },
       })
+      generated = clinicReply.result
+      bookingCreated = clinicReply.bookingCreated
+      verifiedAvailability = clinicReply.verifiedAvailability
     } catch (err) {
       console.error('[ai auto-reply] model generation failed; handing off to a human:', err)
       await handoffToHuman(db, {
@@ -216,7 +230,7 @@ export async function dispatchInboundToAiReply(
     const claimsUnableToHear = (value: string) =>
       /(?:i\s+(?:cannot|can.t|can not)\s+(?:listen|hear)|i\s+(?:am|.m)\s+unable\s+to\s+(?:listen|hear)|main\s+(?:aapki?\s+)?(?:voice|awaaz|audio)\s*(?:note|message)?\s*(?:nahi|nahin|ni)\s*(?:sun|sun sakta|sun sakti)|voice\s+notes?\s+(?:nahi|nahin)\s+sun|please\s+(?:send|write|type).{0,40}(?:text|message))/i.test(value)
 
-    if (hasVoiceTranscript && claimsUnableToHear(text)) {
+    if (!bookingCreated && hasVoiceTranscript && claimsUnableToHear(text)) {
       console.warn('[ai auto-reply] model denied voice-note access despite an available transcript; retrying')
       try {
         const retry = await generateReply({
@@ -243,6 +257,13 @@ export async function dispatchInboundToAiReply(
         handoff = false
       }
     }
+
+    text = guardUnverifiedAppointmentClaims(
+      text,
+      bookingCreated ? 'pending' : 'unverified',
+      latestCustomerText,
+      verifiedAvailability,
+    )
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`

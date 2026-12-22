@@ -25,6 +25,16 @@ vi.mock('./config', () => ({ loadAiConfig: h.loadAiConfig }))
 vi.mock('./context', () => ({ buildConversationContext: h.buildConversationContext }))
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }))
 vi.mock('./generate', () => ({ generateReply: h.generateReply }))
+vi.mock('./clinic-booking-tools', () => ({
+  generateClinicAwareReply: async (args: {
+    config: AiConfig
+    systemPrompt: string
+    messages: { role: 'user' | 'assistant'; content: string }[]
+  }) => ({
+    result: await h.generateReply(args),
+    bookingCreated: false,
+  }),
+}))
 vi.mock('@/lib/flows/meta-send', () => ({
   engineSendText: h.engineSendText,
   loadAccountMetaCredentials: h.loadAccountMetaCredentials,
@@ -156,6 +166,20 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.retrieveKnowledge).toHaveBeenCalled()
     const systemPrompt = h.generateReply.mock.calls[0][0].systemPrompt as string
     expect(systemPrompt).toContain('Returns accepted within 30 days.')
+  })
+
+  it('does not send unverified appointment availability or booking claims', async () => {
+    h.generateReply.mockResolvedValue({
+      text: 'Your appointment is confirmed for Monday.',
+      handoff: false,
+      usage: null,
+    })
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining('confirm availability before booking'),
+      }),
+    )
   })
 
   it('stands down when an active message-level automation exists', async () => {

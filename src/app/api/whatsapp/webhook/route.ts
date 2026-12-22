@@ -34,6 +34,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { cleanWhisperTranscript } from '@/lib/whatsapp/voice-transcription'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -991,7 +992,7 @@ async function transcribeWhatsAppAudio(
       task: 'transcribe',
       vad_filter: true,
     }) as { text?: string }
-    const transcript = result?.text?.trim()
+    const transcript = cleanWhisperTranscript(result?.text)
     if (!transcript) {
       console.warn('[voice transcription] Whisper returned no text', {
         mimeType,
