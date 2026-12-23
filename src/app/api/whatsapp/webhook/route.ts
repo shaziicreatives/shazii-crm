@@ -980,17 +980,22 @@ async function transcribeWhatsAppAudio(
       return null
     }
 
-    // The Workers AI binding for this model rejects both base64 strings
-    // and the REST-style { body, contentType } object (5006 schema error).
-    // The binding schema explicitly accepts an array/binary audio payload.
-    // Array<number> is the compatibility form previously accepted by the
-    // Workers AI binding for WhatsApp OGG/Opus voice notes.
+    // Whisper's current Workers AI schema expects the audio payload as
+    // a base64-encoded string. Passing Array<number> can produce an empty
+    // transcript / schema failure, which then triggers the customer retry
+    // message even when the voice note contains clear speech.
     stage = 'workers-ai-inference'
     const audioBytes = new Uint8Array(buffer)
+    let binaryAudio = ''
+    for (let offset = 0; offset < audioBytes.length; offset += 0x8000) {
+      binaryAudio += String.fromCharCode(...audioBytes.subarray(offset, offset + 0x8000))
+    }
+    const audioBase64 = btoa(binaryAudio)
     const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: Array.from(audioBytes),
+      audio: audioBase64,
       task: 'transcribe',
       vad_filter: true,
+      initial_prompt: 'The speaker may use Urdu, Roman Urdu, or English. Transcribe the spoken words accurately and preserve the language spoken.',
     }) as { text?: string }
     const transcript = cleanWhisperTranscript(result?.text)
     if (!transcript) {
