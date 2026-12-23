@@ -115,6 +115,38 @@ describe('Ultimate Esthetics booking connector', () => {
     ).toBe(false);
   });
 
+  it.each(['hn g', 'haan ji', 'G', 'kar dein', 'جی ہاں'])(
+    'accepts a Roman Urdu or Urdu yes: %s',
+    (answer) => {
+      const messages = [
+        { role: 'assistant' as const, content: '2027-01-05 ko 19:00 ki appointment request submit kar doon?' },
+        { role: 'user' as const, content: answer },
+      ];
+      expect(hasExplicitBookingConfirmation(messages, '2027-01-05', 19)).toBe(true);
+    }
+  );
+
+  it.each(['nahi', 'ok but not now', 'g nahi', 'kal'])('does not treat %s as a yes', (answer) => {
+    const messages = [
+      { role: 'assistant' as const, content: '2027-01-05 ko 19:00 ki appointment request submit kar doon?' },
+      { role: 'user' as const, content: answer },
+    ];
+    expect(hasExplicitBookingConfirmation(messages, '2027-01-05', 19)).toBe(false);
+  });
+
+  it('checks the exact requested hour against the full day, not the shortlist', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({ ok: true, date: '2027-01-05', doctor_id: 1, available_slots: [11, 12, 13, 14, 15, 16, 17, 18, 19] })
+    );
+    const { result } = await requestClinicBookingTool(
+      { url: 'https://clinic.example/api/agent/booking', token: 't'.repeat(40) },
+      { action: 'slots', doctor_id: 1, date: '2027-01-05', time: 16 },
+      { db: {} as SupabaseClient, accountId: 'a', contactId: 'c', messages: [] },
+      fetcher
+    );
+    expect(result).toMatchObject({ requested_time_available: true, available_slots: [16] });
+  });
+
   it('sends the portal booking contract and creates only a pending request', async () => {
     const contactQuery = {
       select: vi.fn().mockReturnThis(),
