@@ -4,6 +4,7 @@ import {
   generateClinicAwareReply,
   hasExplicitBookingConfirmation,
   requestClinicBookingTool,
+  shortlistAvailableHours,
   type ClinicBookingToolContext,
 } from './clinic-booking-tools';
 import { guardUnverifiedAppointmentClaims } from './booking-safety';
@@ -43,6 +44,20 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('appointment slot shortlist', () => {
+  it('offers at most four varied options across a busy clinic day', () => {
+    expect(shortlistAvailableHours([11, 12, 13, 14, 15, 16, 17, 18, 19])).toEqual([12, 15, 17, 19]);
+  });
+
+  it('keeps every slot when four or fewer are available', () => {
+    expect(shortlistAvailableHours([11, 14, 18])).toEqual([11, 14, 18]);
+  });
+
+  it('sorts and removes duplicate or invalid hours', () => {
+    expect(shortlistAvailableHours([18, 12, 12, 25, 10, 16, 14])).toEqual([12, 14, 16, 18]);
+  });
 });
 
 describe('Ultimate Esthetics booking connector', () => {
