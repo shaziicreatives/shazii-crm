@@ -26,7 +26,7 @@ describe('AI assistant defaults', () => {
     expect(prompt).toContain('exactly ONE branch')
     expect(prompt).toContain('Never ask which branch')
     expect(prompt).toContain('treatment list is not loaded in chat yet')
-    expect(prompt).toContain('appointment request = start booking')
+    expect(prompt).toContain('appointment request means start booking')
   })
 
   it('keeps ordinary questions in the conversation and reserves handoff for explicit escalation or safety', () => {
