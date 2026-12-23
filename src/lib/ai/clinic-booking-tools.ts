@@ -156,7 +156,7 @@ export function hasExplicitBookingConfirmation(
   );
 }
 
-function shortlistAvailableHours(hours: number[]): number[] {
+export function shortlistAvailableHours(hours: number[]): number[] {
   const sorted = [...new Set(hours)]
     .filter((hour) => Number.isInteger(hour) && hour >= 11 && hour <= 19)
     .sort((a, b) => a - b);
