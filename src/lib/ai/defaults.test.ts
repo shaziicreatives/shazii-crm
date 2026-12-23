@@ -17,6 +17,18 @@ describe('AI assistant defaults', () => {
     expect(DEFAULT_AUTO_REPLY_MAX_PER_CONVERSATION).toBe(15)
   })
 
+  it('prioritizes language matching, the configured single branch, and the latest customer intent', () => {
+    const prompt = buildSystemPrompt({
+      userPrompt: 'Ask for the customer name and preferred service.',
+      mode: 'auto_reply',
+    })
+    expect(prompt).toContain('Always reply in the language and script of the latest customer message')
+    expect(prompt).toContain('exactly ONE branch')
+    expect(prompt).toContain('Never ask which branch')
+    expect(prompt).toContain('treatment list is not loaded in chat yet')
+    expect(prompt).toContain('appointment request = start booking')
+  })
+
   it('keeps ordinary questions in the conversation and reserves handoff for explicit escalation or safety', () => {
     const prompt = buildSystemPrompt({ userPrompt: null, mode: 'auto_reply' })
     expect(prompt).toContain(HANDOFF_SENTINEL)
