@@ -11,6 +11,7 @@ const E164_DIGITS = /^[1-9]\d{7,14}$/;
 interface ConnectorEnvironment {
   UE_BASE_URL?: string;
   ULTIMATE_ESTHETICS_CONNECTOR_TOKEN?: string;
+  ULTIMATE_ESTHETICS_BOOKING_TOKEN?: string;
 }
 
 export interface ClinicBookingConnectorConfig {
@@ -68,7 +69,12 @@ function getConnectorConfig(): ClinicBookingConnectorConfig | null {
   }
 
   const baseUrl = String(env?.UE_BASE_URL || '').trim();
-  const token = String(env?.ULTIMATE_ESTHETICS_CONNECTOR_TOKEN || '').trim();
+  // Accept the deployed preview binding name and the legacy connector name.
+  const token = String(
+    env?.ULTIMATE_ESTHETICS_BOOKING_TOKEN ||
+      env?.ULTIMATE_ESTHETICS_CONNECTOR_TOKEN ||
+      ''
+  ).trim();
   if (!baseUrl && !token) return null;
   if (!baseUrl || token.length < 32) {
     console.error(
