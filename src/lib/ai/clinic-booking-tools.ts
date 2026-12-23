@@ -443,16 +443,20 @@ async function postAction(
             hour <= 19
         )
       : [];
-    const period = body.time_period === 'morning' ? 'morning' : 'evening';
-    const periodSlots = allVerifiedSlots.filter((hour) =>
-      period === 'morning' ? hour >= 11 && hour <= 14 : hour >= 15 && hour <= 19
-    );
+    const period = body.time_period === 'morning' || body.time_period === 'evening'
+      ? body.time_period
+      : undefined;
+    const periodSlots = period
+      ? allVerifiedSlots.filter((hour) =>
+          period === 'morning' ? hour >= 11 && hour <= 14 : hour >= 15 && hour <= 19
+        )
+      : allVerifiedSlots;
     const slots = shortlistAvailableHours(periodSlots);
     return {
       ok: true,
       date: data.date,
       doctor_id: data.doctor_id,
-      time_period: period,
+      ...(period ? { time_period: period } : {}),
       available_slots: slots,
     };
   }
