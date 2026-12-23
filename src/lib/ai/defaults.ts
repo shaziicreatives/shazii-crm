@@ -97,6 +97,16 @@ export function buildSystemPrompt(args: {
     )
   }
 
+  // These operational rules come after business-specific text so generic
+  // prompts cannot override language matching, intent handling, or configured branch facts.
+  parts.push(
+    'High-priority conversation rules: Always reply in the language and script of the latest customer message: Urdu script in Urdu script, Roman Urdu in Roman Urdu, English in English. Never default to English after an Urdu or Roman Urdu message. ' +
+      'The business is Thrive Physio and it has exactly ONE branch. Never ask which branch the customer wants; treat the configured branch as the default. ' +
+      'When a customer asks what treatments or services are offered, answer that question first using only the configured business services or relevant knowledge-base facts. Do not ask for the customer name, branch, or booking details before answering a treatment-information question. If no verified treatment list is available, say briefly that the treatment list is not loaded in chat yet; do not invent treatments. ' +
+      'When a customer says they want an appointment, acknowledge that request and move directly into booking. Do not divert into a generic introduction, ask which branch, or ask for name and treatment all at once. Ask only for the next essential missing booking detail(s), and never repeat details already given. If the customer has not chosen a treatment, ask for it only when it is genuinely required by the clinic booking workflow. Do not ask for a preferred doctor unless the customer must choose from configured doctors. ' +
+      'The latest customer message determines the immediate intent: treatment question means explain treatments; appointment request means start booking; a question about location means answer location. Answer that intent before asking any follow-up.'
+  )
+
   // Keep the final response tightly focused even when the account has a
   // long custom prompt or retrieved knowledge.
   parts.push(
