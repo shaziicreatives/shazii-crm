@@ -5,6 +5,7 @@ import {
   hasExplicitBookingConfirmation,
   requestClinicBookingTool,
   shortlistAvailableHours,
+  filterHoursForPeriod,
   type ClinicBookingToolContext,
 } from './clinic-booking-tools';
 import { guardUnverifiedAppointmentClaims } from './booking-safety';
@@ -44,6 +45,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('appointment time preference', () => {
+  it('keeps only morning or evening hours before making a shortlist', () => {
+    expect(filterHoursForPeriod([11, 12, 14, 15, 16, 19], 'morning')).toEqual([11, 12, 14]);
+    expect(filterHoursForPeriod([11, 12, 14, 15, 16, 19], 'evening')).toEqual([15, 16, 19]);
+  });
 });
 
 describe('appointment slot shortlist', () => {
