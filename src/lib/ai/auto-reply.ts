@@ -188,7 +188,7 @@ export async function dispatchInboundToAiReply(
 
     let generated: Awaited<ReturnType<typeof generateReply>>
     let bookingCreated = false
-    let verifiedAvailability: { date: string; hours: number[] } | undefined
+    let verifiedAvailability: { date: string; hours: number[] }[] | undefined
     try {
       const clinicReply = await generateClinicAwareReply({
         config,

@@ -1,6 +1,12 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateReply } from './generate';
+import {
+  loadClinicInfo,
+  loadScheduleSnapshot,
+  wantsSchedule,
+  type VerifiedDay,
+} from './clinic-snapshot';
 import type { AiConfig, AiUsage, ChatMessage, GenerateResult } from './types';
 
 const TOOL_MARKER = '[[UE_CLINIC_TOOL]]';
@@ -40,7 +46,7 @@ export interface ClinicBookingToolRequest {
 export interface ClinicToolReply {
   result: GenerateResult;
   bookingCreated: boolean;
-  verifiedAvailability?: { date: string; hours: number[] };
+  verifiedAvailability?: VerifiedDay[];
 }
 
 const TOOL_INSTRUCTIONS = [
@@ -534,6 +540,22 @@ export async function generateClinicAwareReply(args: {
   let systemPrompt = `${args.systemPrompt}\n\n${TOOL_INSTRUCTIONS}\n${clinicNow()}`;
   let usage: AiUsage | null = null;
   let verifiedAvailability: ClinicToolReply['verifiedAvailability'];
+  const latest =
+    [...args.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  const [info, snapshot] = await Promise.all([
+    loadClinicInfo(connector.url),
+    wantsSchedule(latest)
+      ? loadScheduleSnapshot(
+          (body) => postAction(connector, body, fetch),
+          latest
+        )
+      : null,
+  ]);
+  if (info) systemPrompt += `\n\n${info}`;
+  if (snapshot) {
+    systemPrompt += `\n\n${snapshot.prompt}`;
+    verifiedAvailability = snapshot.days;
+  }
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const result = await generateReply({
       config: args.config,
@@ -590,12 +612,15 @@ export async function generateClinicAwareReply(args: {
       typeof toolResult.result.date === 'string' &&
       Array.isArray(toolResult.result.available_slots)
     ) {
-      verifiedAvailability = {
-        date: toolResult.result.date,
-        hours: toolResult.result.available_slots.filter(
-          (hour): hour is number => typeof hour === 'number'
-        ),
-      };
+      verifiedAvailability = [
+        ...(verifiedAvailability ?? []),
+        {
+          date: toolResult.result.date,
+          hours: toolResult.result.available_slots.filter(
+            (hour): hour is number => typeof hour === 'number'
+          ),
+        },
+      ];
     }
 
     systemPrompt += `\n\nClinic booking tool result (use only this data; do not invent availability):\n${JSON.stringify(toolResult.result)}`;

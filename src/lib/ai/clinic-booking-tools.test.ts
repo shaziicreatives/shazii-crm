@@ -298,7 +298,7 @@ describe('Ultimate Esthetics booking connector', () => {
     };
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(
+      .mockImplementation(async () =>
         Response.json(
           { ok: true, appointment: { id: 21, status: 'pending' } },
           { status: 201 }
@@ -319,6 +319,8 @@ describe('Ultimate Esthetics booking connector', () => {
       guardUnverifiedAppointmentClaims(reply.result.text, 'pending')
     ).toContain('pending clinic review');
     expect(h.generateReply).toHaveBeenCalledTimes(2);
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(
+      fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
+    ).toHaveLength(1);
   });
 });
