@@ -6,6 +6,8 @@ import {
   requestClinicBookingTool,
   shortlistAvailableHours,
   filterHoursForPeriod,
+  directScheduleReply,
+  isStallingReply,
   type ClinicBookingToolContext,
 } from './clinic-booking-tools';
 import { guardUnverifiedAppointmentClaims } from './booking-safety';
@@ -369,5 +371,26 @@ describe('patient history privacy', () => {
     const { result, fetcher } = await run('923001234567', 'meri history batao');
     expect(result.ok).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('no more please-wait replies', () => {
+  const now = new Date('2026-12-25T05:00:00Z');
+  const days = [{ date: '2026-12-25', hours: [11, 12, 15, 19] }];
+
+  it('recognises the stalling reply from the live chat', () => {
+    expect(isStallingReply('Aaj 10:00 AM ke baad ke slots check karne ke liye mujhe thora intezar kijiye.')).toBe(true);
+    expect(isStallingReply('History check karne ke liye apna poora naam batayein.')).toBe(false);
+    expect(isStallingReply('Maaf kijiye, abhi schedule check nahi ho saka. Thori dair baad dobara message kar dein.')).toBe(false);
+  });
+
+  it('answers with real times, honouring "ke baad"', () => {
+    expect(directScheduleReply('aaj 10 am ke baad ke slots batao', days, true, now)).toContain('11:00, 12:00, 15:00, 19:00');
+    expect(directScheduleReply('aaj 3 pm ke baad batao', days, true, now)).toContain('free hain: 19:00.');
+  });
+
+  it('says plainly when the portal is not connected or unreachable', () => {
+    expect(directScheduleReply('aaj ke slots batao', undefined, false, now)).toContain('connected nahi');
+    expect(directScheduleReply('aaj ke slots batao', undefined, true, now)).toContain('check nahi ho saka');
   });
 });

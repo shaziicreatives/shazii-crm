@@ -437,7 +437,9 @@
         "document": "문서",
         "audio": "오디오"
       },
-      "uploadFailed": "업로드에 실패했습니다."
+      "uploadFailed": "업로드에 실패했습니다.",
+      "aiOn": "이 채팅에서 AI가 켜져 있습니다",
+      "aiOff": "AI 꺼짐 — 눌러서 켜기"
     },
     "bubble": {
       "photo": "사진",
@@ -533,7 +535,8 @@
       "tookOver": "이 대화를 직접 처리하기 시작했습니다.",
       "resumed": "AI가 재개되었습니다.",
       "updateError": "AI 어시스턴트를 업데이트하지 못했습니다.",
-      "networkError": "서버에 연결할 수 없습니다."
+      "networkError": "서버에 연결할 수 없습니다.",
+      "offInSettings": "설정에서 AI 어시스턴트가 꺼져 있습니다"
     }
   },
   "Contacts": {

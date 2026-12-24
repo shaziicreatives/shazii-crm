@@ -1,7 +1,9 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateReply } from './generate';
+import { guardUnverifiedAppointmentClaims } from './booking-safety';
 import {
+  clinicDateAfter,
   loadClinicInfo,
   loadScheduleSnapshot,
   wantsSchedule,
@@ -595,7 +597,116 @@ function scheduleUnavailableReply(messages: ChatMessage[]): string {
   return 'Sorry, I could not check the schedule just now. Please message again in a little while.';
 }
 
+// Nothing runs after a reply is sent, so "please wait" is always a dead end.
+const STALLING =
+  /intezar|intizar|انتظار|इंतज़ार|इंतजार|please wait|one moment|hold on|let me check|i(?:'ll| will) check|(?:slots?|schedule|availability) check (?:kar(?:ta|ti|ke)|karke)/iu;
+
+export function isStallingReply(text: string): boolean {
+  return STALLING.test(text);
+}
+
+export function directScheduleReply(
+  customerText: string,
+  days: VerifiedDay[] | undefined,
+  connected: boolean,
+  now: Date = new Date()
+): string {
+  const urdu = /[\u0600-\u06FF]/u.test(customerText);
+  const english =
+    !urdu && !/\b(?:aaj|kal|hai|hain|ke|ki|kya|batao|btao|mujhe|baje|baad|chahiye)\b/i.test(customerText);
+  const say = (ur: string, roman: string, en: string) =>
+    urdu ? ur : english ? en : roman;
+
+  if (!connected)
+    return say(
+      'معذرت، آن لائن شیڈول ابھی منسلک نہیں ہے۔ براہِ کرم کلینک سے رابطہ کریں۔',
+      'Maaf kijiye, online schedule abhi connected nahi hai. Baraye meherbani clinic se rabta karein.',
+      'Sorry, the online schedule is not connected yet. Please contact the clinic.'
+    );
+
+  const tomorrow = /\b(?:kal|tomorrow)\b|کل|कल/iu.test(customerText);
+  const date = clinicDateAfter(tomorrow ? 1 : 0, now);
+  const day = days?.find((d) => d.date === date);
+  if (!day) {
+    if (days && new Date(`${date}T00:00:00Z`).getUTCDay() === 0)
+      return say(
+        `${date} کو اتوار ہے، کلینک بند ہے۔ کوئی اور دن بتائیں؟`,
+        `${date} ko Sunday hai, clinic band hai. Koi aur din batayein?`,
+        `${date} is a Sunday and the clinic is closed. Which other day suits you?`
+      );
+    return scheduleUnavailableReply([{ role: 'user', content: customerText }]);
+  }
+
+  // "10 am ke baad", "after 3 pm"
+  const after = /(?:after\s+)?\b(\d{1,2})(?::00)?\s*(am|pm|baje)?\s*(?:ke baad|k baad|کے بعد)|after\s+(\d{1,2})(?::00)?\s*(am|pm)?/iu.exec(customerText);
+  let min = 0;
+  if (after) {
+    min = Number(after[1] ?? after[3]);
+    const suffix = (after[2] ?? after[4] ?? '').toLowerCase();
+    if ((suffix === 'pm' && min < 12) || (suffix !== 'am' && min < 8)) min += 12;
+  }
+  const hours = shortlistAvailableHours(day.hours.filter((h) => h > min || (min < 11)));
+  if (hours.length === 0)
+    return say(
+      `${date} کو اس وقت کوئی سلاٹ خالی نہیں۔ کوئی اور دن بتائیں؟`,
+      `${date} ko is waqt koi slot free nahi. Koi aur din batayein?`,
+      `There is no free slot then on ${date}. Would another day work?`
+    );
+  const list = hours.map((h) => `${h}:00`).join(', ');
+  return say(
+    `${date} کو یہ سلاٹس خالی ہیں: ${list}۔ کون سا وقت رکھوں؟`,
+    `${date} ko ye slots free hain: ${list}. Kaunsa time rakhun?`,
+    `Free slots on ${date}: ${list}. Which one would you like?`
+  );
+}
+
 export async function generateClinicAwareReply(args: {
+  config: AiConfig;
+  systemPrompt: string;
+  messages: ChatMessage[];
+  context: ClinicBookingToolContext;
+}): Promise<ClinicToolReply> {
+  // Old "please wait" replies in the history teach the model to repeat them.
+  const messages = args.messages.filter(
+    (m) => !(m.role === 'assistant' && isStallingReply(m.content))
+  );
+  const reply = await generateModelReply({
+    ...args,
+    messages,
+    context: { ...args.context, messages },
+  });
+  if (reply.bookingCreated || reply.result.handoff) return reply;
+
+  const latest =
+    [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  const text = reply.result.text;
+  const invented =
+    !!reply.verifiedAvailability &&
+    !reply.historyShared &&
+    wantsSchedule(latest) &&
+    guardUnverifiedAppointmentClaims(
+      text,
+      'unverified',
+      latest,
+      reply.verifiedAvailability
+    ) !== text;
+  if (!isStallingReply(text) && !invented) return reply;
+
+  console.warn('[clinic booking] replaced a stalling or unverified reply');
+  return {
+    ...reply,
+    result: {
+      ...reply.result,
+      text: directScheduleReply(
+        latest,
+        reply.verifiedAvailability,
+        getConnectorConfig() !== null
+      ),
+    },
+  };
+}
+
+async function generateModelReply(args: {
   config: AiConfig;
   systemPrompt: string;
   messages: ChatMessage[];

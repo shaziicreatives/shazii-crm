@@ -51,6 +51,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { useThreadAi } from "./use-thread-ai";
 import { buildReplyPreview } from "./reply-quote";
 import {
   renderTemplateBody,
@@ -919,6 +920,19 @@ export function MessageThread({
     [conversation, onAssignChange, t],
   );
 
+  const ai = useThreadAi({
+    conversationId: conversation?.id,
+    disabled: conversation?.ai_autoreply_disabled ?? false,
+    assignedAgentId: conversation?.assigned_agent_id ?? null,
+    currentUserId: user?.id,
+    onAssignChange: useCallback(
+      (agentId: string | null) => {
+        if (conversation?.id) onAssignChange(conversation.id, agentId);
+      },
+      [conversation?.id, onAssignChange],
+    ),
+  });
+
   // Empty state — same WhatsApp-style doodle background as the active
   // thread below, so swapping between empty/selected doesn't change the
   // pattern under the user's eye.
@@ -1232,16 +1246,11 @@ export function MessageThread({
           after a handoff. Renders nothing unless the account has
           auto-reply configured. */}
       <AiThreadBanner
-        conversationId={conversation.id}
-        disabled={conversation.ai_autoreply_disabled ?? false}
+        accountOn={ai.accountOn}
+        active={ai.active}
+        busy={ai.busy}
         handoffSummary={conversation.ai_handoff_summary}
-        assignedAgentId={assignedAgentId}
-        currentUserId={user?.id}
-        onChange={(patch) => {
-          if ("assigned_agent_id" in patch) {
-            onAssignChange(conversation.id, patch.assigned_agent_id ?? null);
-          }
-        }}
+        onToggle={ai.toggle}
       />
 
       {/* Composer */}
@@ -1254,6 +1263,9 @@ export function MessageThread({
         onOpenTemplates={handleOpenTemplates}
         replyTo={replyTo}
         onClearReply={() => setReplyTo(null)}
+        aiActive={ai.active}
+        aiBusy={ai.busy}
+        onToggleAi={ai.toggle}
       />
 
       <TemplatePicker

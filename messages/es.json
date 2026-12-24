@@ -437,7 +437,9 @@
         "document": "documento",
         "audio": "audio"
       },
-      "uploadFailed": "Falló la carga."
+      "uploadFailed": "Falló la carga.",
+      "aiOn": "La IA está activada en este chat",
+      "aiOff": "IA desactivada: toca para activarla"
     },
     "bubble": {
       "photo": "Foto",
@@ -533,7 +535,8 @@
       "tookOver": "Tomaste el control de este chat.",
       "resumed": "IA reanudada.",
       "updateError": "No se pudo actualizar el asistente de IA.",
-      "networkError": "No se pudo conectar con el servidor."
+      "networkError": "No se pudo conectar con el servidor.",
+      "offInSettings": "El asistente de IA está desactivado en Ajustes"
     }
   },
   "Contacts": {

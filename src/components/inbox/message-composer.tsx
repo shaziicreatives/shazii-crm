@@ -19,6 +19,7 @@ import {
   X,
   Loader2,
   Sparkles,
+  Wand2,
   Plus,
   MessageSquareDashed,
   Zap,
@@ -118,6 +119,10 @@ interface MessageComposerProps {
   onOpenTemplates: () => void;
   replyTo?: ReplyDraft | null;
   onClearReply?: () => void;
+  /** AI auto-reply state for this chat, shown on the AI button. */
+  aiActive: boolean;
+  aiBusy: boolean;
+  onToggleAi: () => void;
 }
 
 function formatDuration(seconds: number): string {
@@ -140,6 +145,9 @@ export function MessageComposer({
   onOpenTemplates,
   replyTo,
   onClearReply,
+  aiActive,
+  aiBusy,
+  onToggleAi,
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
   const tGate = useTranslations("GatedButton");
@@ -735,6 +743,28 @@ export function MessageComposer({
             size="sm"
             canAct={!readOnly}
             gateReason={tGate("reasons.sendMessages")}
+            disabled={aiBusy}
+            aria-pressed={aiActive}
+            title={readOnly ? undefined : aiActive ? t("aiOn") : t("aiOff")}
+            className={
+              aiActive
+                ? "h-9 w-9 shrink-0 bg-primary p-0 text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                : "h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-primary"
+            }
+            onClick={onToggleAi}
+          >
+            {aiBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+          </GatedButton>
+
+          <GatedButton
+            variant="ghost"
+            size="sm"
+            canAct={!readOnly}
+            gateReason={tGate("reasons.sendMessages")}
             disabled={drafting}
             title={readOnly ? undefined : t("draftWithAI")}
             className="h-9 w-9 shrink-0 p-0 text-muted-foreground hover:text-primary"
@@ -743,7 +773,7 @@ export function MessageComposer({
             {drafting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <Wand2 className="h-4 w-4" />
             )}
           </GatedButton>
           </div>
