@@ -188,6 +188,7 @@ export async function dispatchInboundToAiReply(
 
     let generated: Awaited<ReturnType<typeof generateReply>>
     let bookingCreated = false
+    let historyShared = false
     let verifiedAvailability: { date: string; hours: number[] }[] | undefined
     try {
       const clinicReply = await generateClinicAwareReply({
@@ -205,6 +206,7 @@ export async function dispatchInboundToAiReply(
       generated = clinicReply.result
       bookingCreated = clinicReply.bookingCreated
       verifiedAvailability = clinicReply.verifiedAvailability
+      historyShared = clinicReply.historyShared === true
     } catch (err) {
       console.error('[ai auto-reply] model generation failed; handing off to a human:', err)
       await handoffToHuman(db, {
@@ -260,7 +262,7 @@ export async function dispatchInboundToAiReply(
 
     text = guardUnverifiedAppointmentClaims(
       text,
-      bookingCreated ? 'pending' : 'unverified',
+      bookingCreated ? 'pending' : historyShared ? 'confirmed' : 'unverified',
       latestCustomerText,
       verifiedAvailability,
     )
