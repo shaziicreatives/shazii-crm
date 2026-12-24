@@ -32,7 +32,7 @@ export function AiThreadBanner({
             {accountOn ? t("pausedTitle") : t("offInSettings")}
           </p>
           {handoffSummary && (
-            <p className="truncate text-muted-foreground" title={handoffSummary}>
+            <p className="line-clamp-4 break-words text-muted-foreground" title={handoffSummary}>
               {handoffSummary}
             </p>
           )}

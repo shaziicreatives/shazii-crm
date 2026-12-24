@@ -34,7 +34,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
-import { cleanWhisperTranscript } from '@/lib/whatsapp/voice-transcription'
+import { cleanWhisperTranscript, isDevanagari } from '@/lib/whatsapp/voice-transcription'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -991,13 +991,20 @@ async function transcribeWhatsAppAudio(
       binaryAudio += String.fromCharCode(...audioBytes.subarray(offset, offset + 0x8000))
     }
     const audioBase64 = btoa(binaryAudio)
-    const result = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-      audio: audioBase64,
-      task: 'transcribe',
-      vad_filter: true,
-      initial_prompt: 'The speaker may use Urdu, Roman Urdu, or English. Transcribe the spoken words accurately and preserve the language spoken.',
-    }) as { text?: string }
-    const transcript = cleanWhisperTranscript(result?.text)
+    const run = async (language?: 'ur') =>
+      cleanWhisperTranscript(
+        ((await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
+          audio: audioBase64,
+          task: 'transcribe',
+          vad_filter: true,
+          initial_prompt: 'The speaker may use Urdu, Roman Urdu, or English. Transcribe the spoken words accurately and preserve the language spoken.',
+          ...(language ? { language } : {}),
+        })) as { text?: string })?.text
+      )
+    let transcript = await run()
+    // Spoken Urdu is often detected as Hindi. This business never uses
+    // Devanagari, so transcribe those again as Urdu.
+    if (isDevanagari(transcript)) transcript = (await run('ur')) || transcript
     if (!transcript) {
       console.warn('[voice transcription] Whisper returned no text', {
         mimeType,

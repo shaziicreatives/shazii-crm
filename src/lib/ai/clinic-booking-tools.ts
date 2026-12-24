@@ -605,6 +605,15 @@ export function isStallingReply(text: string): boolean {
   return STALLING.test(text);
 }
 
+export function isPlainSlotQuestion(text: string): boolean {
+  return (
+    /\bslots?\b|سلاٹ/iu.test(text) &&
+    /\b(?:aaj|kal|today|tomorrow)\b|آج|کل/iu.test(text) &&
+    // Booking, history or a specific date needs the model.
+    !/\b(?:book\w*|cancel\w*|history|purani|price|fees?)\b|\d{4}-\d{2}-\d{2}|بک|پرانی/iu.test(text)
+  );
+}
+
 export function directScheduleReply(
   customerText: string,
   days: VerifiedDay[] | undefined,
@@ -670,6 +679,30 @@ export async function generateClinicAwareReply(args: {
   const messages = args.messages.filter(
     (m) => !(m.role === 'assistant' && isStallingReply(m.content))
   );
+  const latest =
+    [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+
+  // A plain "which slots are free today/tomorrow?" needs no model, so it
+  // still works when the AI provider is slow or out of quota.
+  const connector = getConnectorConfig();
+  if (connector && isPlainSlotQuestion(latest)) {
+    const snapshot = await loadScheduleSnapshot(
+      (body) => postAction(connector, body, fetch),
+      latest
+    );
+    if (snapshot) {
+      return {
+        result: {
+          text: directScheduleReply(latest, snapshot.days, true),
+          handoff: false,
+          usage: null,
+        },
+        bookingCreated: false,
+        verifiedAvailability: snapshot.days,
+      };
+    }
+  }
+
   const reply = await generateModelReply({
     ...args,
     messages,
@@ -677,8 +710,6 @@ export async function generateClinicAwareReply(args: {
   });
   if (reply.bookingCreated || reply.result.handoff) return reply;
 
-  const latest =
-    [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   const text = reply.result.text;
   const invented =
     !!reply.verifiedAvailability &&

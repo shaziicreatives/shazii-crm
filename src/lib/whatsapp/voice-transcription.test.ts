@@ -25,3 +25,9 @@ describe('cleanWhisperTranscript', () => {
     expect(cleanWhisperTranscript(null)).toBe('');
   });
 });
+
+it('spots Hindi script so it can be redone in Urdu', async () => {
+  const { isDevanagari } = await import('./voice-transcription')
+  expect(isDevanagari('कल के स्लॉट')).toBe(true)
+  expect(isDevanagari('کل کے سلاٹ')).toBe(false)
+})

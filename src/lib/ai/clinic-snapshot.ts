@@ -38,14 +38,15 @@ export async function loadScheduleSnapshot(
     list.doctors as Array<{ id?: unknown; name?: unknown; title?: unknown }>
   )
     .filter((d) => typeof d.id === 'number')
-    .slice(0, 4);
+    .slice(0, 3);
 
-  const labels = ['today', 'tomorrow', 'day after tomorrow'];
-  const dates = [0, 1, 2].map((n) => ({
+  const labels = ['today', 'tomorrow'];
+  // Kept small: every request counts against the Worker's per-message limits.
+  const dates = [0, 1].map((n) => ({
     date: clinicDateAfter(n, now),
     label: labels[n],
   }));
-  for (const date of customerText.match(/\d{4}-\d{2}-\d{2}/g)?.slice(0, 2) ?? []) {
+  for (const date of customerText.match(/\d{4}-\d{2}-\d{2}/g)?.slice(0, 1) ?? []) {
     if (!dates.some((d) => d.date === date)) dates.push({ date, label: 'asked' });
   }
 

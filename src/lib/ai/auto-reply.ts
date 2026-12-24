@@ -215,7 +215,7 @@ export async function dispatchInboundToAiReply(
         messages,
         replyCount: conv.ai_reply_count ?? 0,
         handoffAgentId: config.handoffAgentId,
-        reason: 'The AI service could not generate a reply; a human should take over.',
+        reason: `AI error: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}. A human should take over.`,
       })
       return
     }
@@ -396,7 +396,8 @@ async function handoffToHuman(
     messages: args.messages,
     replyCount: args.replyCount,
   })
-  const summary = args.reason ? `${baseSummary} ${args.reason}` : baseSummary
+  // The reason goes first so the inbox banner shows it.
+  const summary = args.reason ? `${args.reason} ${baseSummary}` : baseSummary
   const update: Record<string, unknown> = {
     ai_autoreply_disabled: true,
     ai_handoff_summary: summary,

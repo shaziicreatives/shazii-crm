@@ -15,3 +15,7 @@ export function cleanWhisperTranscript(value: unknown): string {
 
   return NON_SPEECH_LABELS.test(transcript) ? '' : transcript;
 }
+
+export function isDevanagari(text: string): boolean {
+  return /\p{Script=Devanagari}/u.test(text);
+}

@@ -8,6 +8,7 @@ import {
   filterHoursForPeriod,
   directScheduleReply,
   isStallingReply,
+  isPlainSlotQuestion,
   type ClinicBookingToolContext,
 } from './clinic-booking-tools';
 import { guardUnverifiedAppointmentClaims } from './booking-safety';
@@ -392,5 +393,14 @@ describe('no more please-wait replies', () => {
   it('says plainly when the portal is not connected or unreachable', () => {
     expect(directScheduleReply('aaj ke slots batao', undefined, false, now)).toContain('connected nahi');
     expect(directScheduleReply('aaj ke slots batao', undefined, true, now)).toContain('check nahi ho saka');
+  });
+});
+
+describe('plain slot questions', () => {
+  it('are answered without the model, but bookings are not', () => {
+    expect(isPlainSlotQuestion('aaj 10 am ke baad ke slots batao')).toBe(true);
+    expect(isPlainSlotQuestion('کل کے سلاٹ بتائیں')).toBe(true);
+    expect(isPlainSlotQuestion('kal 7 pm ka slot book kar do')).toBe(false);
+    expect(isPlainSlotQuestion('hydrafacial kya hai')).toBe(false);
   });
 });

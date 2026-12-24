@@ -20,7 +20,8 @@ describe('clinic schedule snapshot', () => {
   it('loads today, tomorrow and marks Sunday closed', async () => {
     const result = await loadScheduleSnapshot(post, 'kal slots?', NOW);
     expect(result?.days.map((d) => d.date)).toEqual(['2026-12-25', '2026-12-26']);
-    expect(result?.prompt).toContain('2026-12-27 (day after tomorrow): Sunday, clinic closed.');
+    const saturday = await loadScheduleSnapshot(post, 'kal', new Date('2026-12-26T05:00:00Z'));
+    expect(saturday?.prompt).toContain('2026-12-27 (tomorrow): Sunday, clinic closed.');
     expect(result?.prompt).toContain('11:00, 17:00, 19:00');
   });
 
