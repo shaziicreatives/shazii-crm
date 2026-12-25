@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateReply } from './generate';
 import { runBookingFlow } from './booking-flow';
-import { guardUnverifiedAppointmentClaims } from './booking-safety';
+import { guardUnverifiedAppointmentClaims, clockTime, suggestHours, mentionedHours } from './booking-safety';
 import {
   clinicDateAfter,
   loadClinicInfo,
@@ -65,11 +65,12 @@ const TOOL_INSTRUCTIONS = [
   'OUTPUT LANGUAGE IS STRICT: use only Roman Urdu or English. If the customer writes Roman Urdu or Urdu script, reply in Roman Urdu using Latin letters only. If the customer writes English, reply in English. NEVER output Urdu/Arabic-script characters, even if the customer uses Urdu script. Apply this to every reply, including booking, schedule, errors, and confirmations.',
   'The clinic has exactly one branch. Never ask the customer which branch they want; use the configured branch automatically.',
   'Acknowledge the customer’s request first. For a treatment/services question, answer from verified business services or knowledge-base information before asking anything else; never invent treatments. For an appointment request, start the booking flow directly. If they say today/tomorrow or give a date, resolve it to the exact clinic-local ISO date and check slots immediately; do not ask for their name before checking availability.',
+  'Always write times in 12-hour form such as 1 PM or 7 PM, never 13:00 or 19:00. If the customer gave no time, first ask which time they prefer. If they have no preference, offer at most four free times, preferably between 1 PM and 4 PM. Never list the whole day.',
   'Read the ENTIRE conversation before every action. Never ask again for a treatment, date, time, name, or phone number already supplied. A short acknowledgement such as “hn g”, “yes”, “jee”, “okay” confirms the immediately preceding assistant question; continue the booking flow instead of restarting it. If the customer gave an exact time (for example 7 PM), immediately call slots for that date and check that exact hour (19). Do not ask Morning/Evening when an exact time is already given. If no exact time was given, check the date and offer up to four real available times across clinic hours (11:00–19:00). If the customer has not supplied a date, ask only for the date. Never ask whether they want Microneedling again when they already stated it. When stating availability, include the exact date and 24-hour time returned by the tool.',
   'Never dump the full available_slots list. The tool result will provide a shortlist of at most four representative options. Offer only those options, naturally, and do not say that the remaining schedule is empty or disclose the total number of open slots. If the shortlist has multiple choices, vary the spacing rather than implying fixed intervals.',
   'After the customer explicitly asks to book and selects an available slot, collect their full name only if it is not already saved on the CRM contact. Then submit the pending appointment request immediately. Do not add an extra yes/no confirmation step. A plain availability question does not authorize booking until the customer selects a time in response to the slot choices.',
   'Never tell the customer to wait or that you will check later: nothing runs after your reply. Call the slots tool in this same turn.',
-  'After a booking is successfully submitted, state the exact date and 24-hour time and clearly say the request is pending clinic approval. Do not ask another confirmation question.',
+  'After a booking is successfully submitted, state the exact date and the time in 12-hour form (1 PM, never 13:00) and clearly say the request is pending clinic approval. Do not ask another confirmation question.',
   'Never share or look up patient records, past appointments or other patients. Say the clinic team handles that.',
   'Payments, bills, balances, refunds or payment methods: do not discuss amounts owed or take payment. Politely ask the customer to visit the clinic and discuss it there. Publicly listed offer prices may still be quoted.',
   'If the customer asks something about the clinic that is not in the website facts, knowledge base or live schedule, or you do not understand them after one clarifying question, reply with exactly [[HANDOFF]] so a person takes over.',
@@ -208,7 +209,7 @@ export function hasExplicitBookingConfirmation(
   return (
     askedToBook &&
     previousAssistant.includes(date) &&
-    previousAssistant.includes(time)
+    (previousAssistant.includes(time) || mentionedHours(previousAssistant).includes(hour))
   );
 }
 
@@ -636,14 +637,15 @@ export function directScheduleReply(
     const suffix = (after[2] ?? after[4] ?? '').toLowerCase();
     if ((suffix === 'pm' && min < 12) || (suffix !== 'am' && min < 8)) min += 12;
   }
-  const hours = shortlistAvailableHours(day.hours.filter((h) => h > min || (min < 11)));
+  const open = day.hours.filter((h) => h > min || min < 11);
+  const hours = after ? open.slice(0, 3) : suggestHours(open);
   if (hours.length === 0)
     return say(
       `${date} کو اس وقت کوئی سلاٹ خالی نہیں۔ کوئی اور دن بتائیں؟`,
       `${date} ko is waqt koi slot free nahi. Koi aur din batayein?`,
       `There is no free slot then on ${date}. Would another day work?`
     );
-  const list = hours.map((h) => `${h}:00`).join(', ');
+  const list = hours.map(clockTime).join(', ');
   return say(
     `${date} کو یہ سلاٹس خالی ہیں: ${list}۔ کون سا وقت رکھوں؟`,
     `${date} ko ye slots free hain: ${list}. Kaunsa time rakhun?`,

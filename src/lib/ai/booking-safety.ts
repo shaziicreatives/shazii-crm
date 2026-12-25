@@ -30,6 +30,18 @@ function safeReply(
 
 type Verified = VerifiedDay | VerifiedDay[];
 
+/** 13 -> "1 PM": customers read a 12-hour clock. */
+export function clockTime(hour: number): string {
+  return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+/** A few times to offer, preferably early afternoon (1 PM to 4 PM). */
+export function suggestHours(hours: number[]): number[] {
+  const free = [...new Set(hours)].sort((a, b) => a - b);
+  const afternoon = free.filter((h) => h >= 13 && h <= 16);
+  return afternoon.length ? afternoon : free.slice(0, 3);
+}
+
 export function mentionedHours(text: string): number[] {
   const hours: number[] = [];
   const pattern =

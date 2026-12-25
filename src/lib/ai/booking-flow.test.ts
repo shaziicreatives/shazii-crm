@@ -50,7 +50,7 @@ describe('booking flow', () => {
       '7 pm',
     ]);
     expect(replies[0]).toContain('Kis din');
-    expect(replies[1]).toContain('11:00, 17:00, 19:00');
+    expect(replies[1]).toContain('kis time aana');
     expect(replies[2]).toContain('pending');
     expect(replies.join(' ')).not.toMatch(/\bDr\b|doctor/i);
     expect(book).toHaveBeenCalledWith({
@@ -104,15 +104,15 @@ describe('booking flow', () => {
       { role: 'assistant', content: 'کس دن کی اپائنٹمنٹ چاہیے؟' },
       { role: 'user', content: 'mujhe appointment book karni hai' },
     ], d);
-    expect(r?.text).toMatch(/Kis din|slots free hain|Kaunsa time rakhun/);
+    expect(r?.text).toMatch(/Kis din|kis time aana|slots free hain|Kaunsa time rakhun/);
     expect(r?.text).not.toMatch(/[\u0600-\u06FF]/);
   });
 
   it('always replies in Roman Urdu rather than Urdu script when the customer writes Urdu script', async () => {
     const { d } = deps();
     const r = await runBookingFlow([{ role: 'user', content: 'کل کی اپائنٹمنٹ چاہیے' }], d);
-    expect(r?.text).toContain('2026-12-26 ko ye slots free hain');
-    expect(r?.text).toContain('Kaunsa time rakhun?');
+    expect(r?.text).toContain('2026-12-26 ko aap kis time');
+    expect(r?.text).toContain('kis time aana pasand karenge?');
     expect(r?.text).not.toMatch(/[\u0600-\u06FF]/);
   });
 
@@ -121,13 +121,13 @@ describe('booking flow', () => {
     const r = await runBookingFlow([
       { role: 'user', content: 'I want to book an appointment tomorrow' },
     ], d);
-    expect(r?.text).toContain('Free slots on 2026-12-26');
-    expect(r?.text).toContain('Which time should I book?');
+    expect(r?.text).toContain('What time would you like to come on 2026-12-26');
+    expect(r?.text).toContain('What time would you like to come');
   });
 
   it('offers alternatives when the requested time is taken, then books the selected free time', async () => {
     const { replies, book } = await chat(['kal 3 pm appointment', '5 baje']);
-    expect(replies[0]).toContain('15:00 free nahi');
+    expect(replies[0]).toContain('3 PM free nahi');
     expect(replies[1]).toContain('pending');
     expect(book).toHaveBeenCalledWith({
       date: '2026-12-26',
@@ -208,9 +208,62 @@ describe('written dates and chat memory', () => {
       post: async () => ({ ok: false }),
       getLatestBooking: async () => ({ date: '2026-12-26', time: '13:00', status: 'confirmed' }),
     });
-    expect(r?.text).toContain('2026-12-26 ko 13:00');
+    expect(r?.text).toContain('2026-12-26 ko 1 PM');
     expect(r?.text).toContain('confirm kar di');
     expect(guardUnverifiedAppointmentClaims(r!.text, r!.bookingStatus, 'meri appointment?')).toBe(r!.text);
+    expect(book).not.toHaveBeenCalled();
+  });
+});
+
+describe('preferred time first, 12-hour clock', () => {
+  const now = new Date('2026-12-25T19:35:00Z');
+  const run = async (lines: string[], free = [11, 12, 13, 14, 15, 16, 17, 18, 19]) => {
+    const book = vi.fn(async () => ({ result: { ok: true }, bookingCreated: true }));
+    const messages: ChatMessage[] = [];
+    const replies: string[] = [];
+    for (const line of lines) {
+      messages.push({ role: 'user', content: line });
+      const r = await runBookingFlow(messages, {
+        now,
+        book,
+        isAffirmative: () => false,
+        getCustomerName: async () => 'Ali',
+        post: async () => ({ ok: true, available_slots: free }),
+      });
+      if (r) {
+        expect(guardUnverifiedAppointmentClaims(r.text, r.bookingCreated ? 'pending' : 'unverified', line, r.verified)).toBe(r.text);
+      }
+      replies.push(r?.text ?? '');
+      messages.push({ role: 'assistant', content: r?.text ?? '' });
+    }
+    return { replies, book };
+  };
+
+  it('books 1 PM however it is said', async () => {
+    for (const text of [
+      '26 December 1 baje ki appointment book kar dein',
+      '26 دسمبر 1 بجے کی اپائنٹمنٹ بک کر دیں',
+      '26 December ko 1 ki appointment book kar dein',
+      'book an appointment on 26 December at 1',
+    ]) {
+      const { book } = await run([text]);
+      expect(book, text).toHaveBeenCalledWith(expect.objectContaining({ time: 13 }));
+    }
+  });
+
+  it('asks the time, then suggests a few afternoon slots, then books', async () => {
+    const { replies, book } = await run(['26 December ki appointment chahiye', 'aap bata dein', '2']);
+    expect(replies[0]).toContain('kis time aana');
+    expect(replies[1]).toContain('1 PM, 2 PM, 3 PM, 4 PM');
+    expect(replies[1]).not.toContain('11 AM');
+    expect(replies[2]).toContain('2 PM');
+    expect(book).toHaveBeenCalledWith(expect.objectContaining({ time: 14 }));
+  });
+
+  it('offers nearby times when the asked one is taken', async () => {
+    const { replies, book } = await run(['26 December 1 baje appointment'], [11, 12, 15, 18]);
+    expect(replies[0]).toContain('1 PM free nahi');
+    expect(replies[0]).toContain('11 AM, 12 PM, 3 PM');
     expect(book).not.toHaveBeenCalled();
   });
 });

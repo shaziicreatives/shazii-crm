@@ -68,7 +68,7 @@ export async function loadScheduleSnapshot(
     prompt: [
       'LIVE CLINIC SCHEDULE, fetched from the clinic portal just now. It is verified.',
       ...lines,
-      'For the days listed here, answer directly from this list in this reply, with no tool call and no "please wait". State the date as YYYY-MM-DD and times as HH:00. Offer at most four times. Never ask about or name a doctor. For any other day, call the slots tool.',
+      'For the days listed here, answer directly from this list in this reply, with no tool call and no "please wait". State the date as YYYY-MM-DD and times in 12-hour form (1 PM, never 13:00). Ask the preferred time first; with no preference, offer at most four times, preferably 1 PM to 4 PM. Never ask about or name a doctor. For any other day, call the slots tool.',
     ].join('\n'),
   };
 }

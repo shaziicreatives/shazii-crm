@@ -1,7 +1,7 @@
 // Booking steps run in code, not by the model: day -> time -> name if needed ->
 // pending request in the portal. State is read back from the chat itself.
 
-import { mentionedHours } from './booking-safety';
+import { clockTime, mentionedHours, suggestHours } from './booking-safety';
 import { clinicDateAfter, type VerifiedDay } from './clinic-snapshot';
 import type { ChatMessage } from './types';
 
@@ -92,7 +92,7 @@ const ASKS_OTHER =
   /\b(?:price|fees?|charges|kitne ka|kitni|address|location|kahan|cancel|reschedule)\b|قیمت|فیس|کہاں|پتہ/iu;
 // Phrases only this flow writes, so we know a booking is in progress.
 const FLOW_MESSAGE =
-  /Kaunsa time rakhun|Which time should I|Which one would you like|کون سا وقت رکھوں|Kis din ki appointment|Which day would you like|کس دن کی اپائنٹمنٹ/iu;
+  /Kaunsa time rakhun|kis time aana|What time would you like to come|Which time should I|Which one would you like|کون سا وقت رکھوں|Kis din ki appointment|Which day would you like|کس دن کی اپائنٹمنٹ/iu;
 const NAME_PROMPT =
   /(?:apna naam|aapka naam|naam bata dein|naam bata dijiye|what is your name|please (?:share|tell|provide) your name|your full name)/iu;
 const CONFIRM_MESSAGE =
@@ -151,6 +151,9 @@ export function parseHour(text: string): number | undefined {
   const normal = western(text)
     .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
     .replace(WRITTEN_DATE, ' ')
+    // "at 1", "dopahar 1", "1 o'clock", "1 ki appointment", "1 बजे"
+    .replace(/(?:\bat|\bdopahar|\bdopehar|دوپہر)\s+(\d{1,2})(?!\d|\s*(?::|am\b|pm\b))/giu, '$1 pm')
+    .replace(/(?<![\d:])(\d{1,2})\s*(?:o['’]?clock|बजे|(?:ki|کی)\s+(?=appoint|booking|اپ|بکنگ)|(?:ka|کا)\s+(?=time|ٹائم|وقت)|(?=wala\b|wali\b|والا|والی))/giu, '$1 baje ')
     .replace(
       /(?<![\p{L}])([\p{L}]+)(?=\s*(?:baje|bajay|بجے))/giu,
       (word) => String(NUMBER_WORDS[word.toLowerCase()] ?? word)
@@ -179,7 +182,11 @@ const TREATMENTS = [
   'filler', 'facial', 'hair', 'acne', 'whitening',
 ];
 
-const hh = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+const hh = clockTime;
+const PREFERENCE_PROMPT = /kis time aana|What time would you like to come/iu;
+const ANY_TIME =
+  /koi (?:bhi|sa)|kisi bhi|(?:aap|tum|ap)\s+(?:hi\s+|khud\s+)?(?:bata|bta)|batao|btao|bata d|slots?\b|\bfree\b|available|any ?time|you (?:tell|choose|suggest|pick)|suggest|کوئی (?:بھی|سا)|کسی بھی|بتا|خالی|سلاٹ/iu;
+const BARE_HOUR = /^\s*(\d{1,2})\s*(?:ok|theek|thik|کر دیں|kar dein)?[.!۔]?\s*$/iu;
 
 export async function runBookingFlow(
   messages: ChatMessage[],
@@ -222,7 +229,8 @@ export async function runBookingFlow(
     const saved = await deps.getLatestBooking?.();
     const done = [...before].reverse().find((m) => m.role === 'assistant' && DONE_MESSAGE.test(m.content));
     const date = saved?.date ?? done?.content.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-    const time = saved?.time.slice(0, 5) ?? done?.content.match(/\b1[1-9]:00/)?.[0];
+    const hour = saved ? Number(saved.time.slice(0, 2)) : done ? parseHour(done.content) : undefined;
+    const time = hour ? hh(hour) : undefined;
     if (!date || !time)
       return reply(
         say(
@@ -252,7 +260,12 @@ export async function runBookingFlow(
     .map((m) => m.content);
   const askingForName = NAME_PROMPT.test(previous);
   const newDate = parseDate(latest, now);
-  const newHour = parseHour(latest);
+  const askedTime = FLOW_MESSAGE.test(previous);
+  // Just "2" is a time when we have just asked for one.
+  const bare = askedTime ? Number(western(latest).match(BARE_HOUR)?.[1] ?? 0) : 0;
+  const bareHour = bare >= 1 && bare <= 7 ? bare + 12 : bare >= 11 && bare <= 19 ? bare : undefined;
+  const newHour = parseHour(latest) ?? bareHour;
+  const anyTime = newHour === undefined && ANY_TIME.test(latest);
   // The model may have asked the question, so also go by what the customer
   // said a moment ago.
   const inFlow =
@@ -263,6 +276,7 @@ export async function runBookingFlow(
     newDate !== undefined ||
     newHour !== undefined ||
     askingForName ||
+    (askedTime && anyTime) ||
     (confirming && deps.isAffirmative(latest));
   if (ASKS_OTHER.test(latest)) return null;
   if (!BOOKING_INTENT.test(latest) && !(inFlow && answered)) return null;
@@ -272,7 +286,8 @@ export async function runBookingFlow(
     (inFlow ? previous.match(/\d{4}-\d{2}-\d{2}/)?.[0] : undefined) ??
     recent.map((t) => parseDate(t, now)).filter(Boolean).at(-1);
   const hour =
-    newHour ?? (inFlow ? recent.map(parseHour).filter(Boolean).at(-1) : undefined);
+    newHour ??
+    (inFlow && !anyTime ? recent.map(parseHour).filter(Boolean).at(-1) : undefined);
 
   if (!date)
     return reply(
@@ -305,7 +320,6 @@ export async function runBookingFlow(
   if (free.ok !== true || !Array.isArray(free.available_slots)) return unavailable();
   const hours = free.available_slots as number[];
   const verified = [{ date, hours }];
-  const options = hours.map(hh).join(', ');
 
   if (hours.length === 0)
     return reply(
@@ -316,13 +330,27 @@ export async function runBookingFlow(
       ),
       { verified }
     );
-  if (hour === undefined || !hours.includes(hour)) {
-    const taken = hour !== undefined;
+  if (hour === undefined && !anyTime && !PREFERENCE_PROMPT.test(previous))
     return reply(
       say(
-        `${taken ? `${date} کو ${hh(hour)} خالی نہیں۔ ` : ''}${date} کو یہ سلاٹس خالی ہیں: ${options}۔ کون سا وقت رکھوں؟`,
-        `${taken ? `${hh(hour)} free nahi. ` : ''}${date} ko ye slots free hain: ${options}. Kaunsa time rakhun?`,
-        `${taken ? `${hh(hour)} is not free. ` : ''}Free slots on ${date}: ${options}. Which time should I book?`
+        '',
+        `${date} ko aap kis time aana pasand karenge?`,
+        `What time would you like to come on ${date}?`
+      ),
+      { verified }
+    );
+  if (hour === undefined || !hours.includes(hour)) {
+    const taken = hour !== undefined;
+    // Near the asked time if it is taken, otherwise a few afternoon times.
+    const offer = taken
+      ? [...hours].sort((a, b) => Math.abs(a - hour) - Math.abs(b - hour)).slice(0, 3).sort((a, b) => a - b)
+      : suggestHours(hours);
+    const options = offer.map(hh).join(', ');
+    return reply(
+      say(
+        '',
+        `${taken ? `${hh(hour)} free nahi. ` : ''}${date} ko ${options} available hai. Kaunsa time rakhun?`,
+        `${taken ? `${hh(hour)} is not free. ` : ''}On ${date} I have ${options}. Which time should I book?`
       ),
       { verified }
     );
@@ -374,7 +402,7 @@ export async function runBookingFlow(
       { handoff: true, verified, problem: `Booking fail: ${String(result.error ?? 'unknown error')}` }
     );
   }
-  const remaining = hours.filter((h) => h !== hour);
+  const remaining = suggestHours(hours.filter((h) => h !== hour));
   return reply(
     say(
       `${date} کو ${hh(hour)} ابھی ابھی بک ہو گیا ہے۔ یہ اوقات دستیاب ہیں: ${remaining.map(hh).join(', ')}۔ کون سا وقت رکھوں؟`,

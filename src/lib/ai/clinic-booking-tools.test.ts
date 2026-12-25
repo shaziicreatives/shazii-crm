@@ -338,8 +338,8 @@ describe('no more please-wait replies', () => {
   });
 
   it('answers with real times, honouring "ke baad"', () => {
-    expect(directScheduleReply('aaj 10 am ke baad ke slots batao', days, true, now)).toContain('11:00, 12:00, 15:00, 19:00');
-    expect(directScheduleReply('aaj 3 pm ke baad batao', days, true, now)).toContain('free hain: 19:00.');
+    expect(directScheduleReply('aaj 10 am ke baad ke slots batao', days, true, now)).toContain('11 AM, 12 PM, 3 PM');
+    expect(directScheduleReply('aaj 3 pm ke baad batao', days, true, now)).toContain('free hain: 7 PM.');
   });
 
   it('says plainly when the portal is not connected or unreachable', () => {
