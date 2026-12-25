@@ -1,4 +1,4 @@
-// Booking steps run in code, not by the model: day -> time -> confirm ->
+// Booking steps run in code, not by the model: day -> time -> name if needed ->
 // pending request in the portal. State is read back from the chat itself.
 
 import { mentionedHours } from './booking-safety';
@@ -264,7 +264,3 @@ export async function runBookingFlow(
   );
 }
 
-// A new day without a time means "show me that day", unless we are mid-booking.
-function keepsEarlierHour(inFlow: boolean, newDate: string | undefined): boolean {
-  return !inFlow || newDate !== undefined;
-}
