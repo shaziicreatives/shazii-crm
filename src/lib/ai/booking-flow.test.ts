@@ -167,3 +167,50 @@ describe('replies survive the appointment-claim guard', () => {
     }
   });
 });
+
+describe('written dates and chat memory', () => {
+  const now = new Date('2026-12-25T19:16:00Z'); // 26 Dec 00:16 in Karachi
+
+  it('reads the dates customers actually type', () => {
+    for (const text of ['26 December', '26 دسمبر', '۲۶ دسمبر', 'December 26', '26th dec', '26/12', '26 tareekh'])
+      expect(parseDate(text, now), text).toBe('2026-12-26');
+    expect(parseDate('2 January', now)).toBe('2027-01-02');
+    expect(parseHour('26 دسمبر کی 1 بجے')).toBe(13);
+    expect(parseHour('26 December')).toBeUndefined();
+  });
+
+  it('books after a date follows a question the model asked', async () => {
+    const book = vi.fn(async () => ({ result: { ok: true }, bookingCreated: true }));
+    const r = await runBookingFlow(
+      [
+        { role: 'user', content: 'میری اپوائنٹمنٹ بک کر دیں 1 بجے کی' },
+        { role: 'assistant', content: 'Please specify the date you want the appointment for.' },
+        { role: 'user', content: '26 دسمبر' },
+      ],
+      {
+        now,
+        book,
+        isAffirmative: () => false,
+        getCustomerName: async () => 'Ali',
+        post: async () => ({ ok: true, available_slots: [13, 17] }),
+      }
+    );
+    expect(book).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-26', time: 13 }));
+    expect(r?.bookingCreated).toBe(true);
+  });
+
+  it('answers whether it was booked from the saved record', async () => {
+    const book = vi.fn();
+    const r = await runBookingFlow([{ role: 'user', content: 'meri appointment book kar di?' }], {
+      now,
+      book,
+      isAffirmative: () => false,
+      post: async () => ({ ok: false }),
+      getLatestBooking: async () => ({ date: '2026-12-26', time: '13:00', status: 'confirmed' }),
+    });
+    expect(r?.text).toContain('2026-12-26 ko 13:00');
+    expect(r?.text).toContain('confirm kar di');
+    expect(guardUnverifiedAppointmentClaims(r!.text, r!.bookingStatus, 'meri appointment?')).toBe(r!.text);
+    expect(book).not.toHaveBeenCalled();
+  });
+});

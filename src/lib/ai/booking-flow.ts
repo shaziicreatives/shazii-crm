@@ -16,6 +16,7 @@ export interface BookingFlowDeps {
     name?: string;
   }) => Promise<{ result: Result; bookingCreated: boolean }>;
   getCustomerName?: () => Promise<string | null>;
+  getLatestBooking?: () => Promise<{ date: string; time: string; status: string } | null>;
   isAffirmative: (text: string) => boolean;
   now?: Date;
 }
@@ -25,6 +26,8 @@ export interface BookingFlowReply {
   handoff: boolean;
   bookingCreated: boolean;
   verified?: VerifiedDay[];
+  bookingStatus?: 'pending' | 'confirmed';
+  problem?: string;
 }
 
 type Lang = 'en' | 'roman';
@@ -79,8 +82,12 @@ function parseCustomerName(
 }
 
 const BOOKING_INTENT =
-  /\b(?:book(?:ing)?|appointment|appoint\w*|apointment|appoinment|slot book)\b|اپائنٹ|بک(?:نگ)?(?![\u0600-\u06FF])|अपॉइंटमेंट/iu;
+  /\b(?:book(?:ing)?|appointment|appoint\w*|apointment|appoinment|oppointment|slot book)\b|اپائنٹ|اپوائنٹ|بک(?:نگ)?(?![\u0600-\u06FF])|अपॉइंटमेंट/iu;
 const NEGATIVE = /^\s*(?:no|nahi|nahin|ni|nai|mat|cancel|not now|نہیں|نہ)\b|^\s*(?:نہیں|نہ)/iu;
+const APPOINTMENT_WORD =
+  /appoint|apoint|appoin|booking|اپائنٹ|اپوائنٹ|بکنگ/iu;
+const ASKS_STATUS =
+  /\b(?:kar di(?:ya)?|kr di(?:ya)?|ho ga(?:i|yi|ya)|hogai|hogayi|hogaya|hui|hoi thi|status|confirm(?:ed)? (?:hui|hai|ho)|kab (?:hai|ki|ka)|did you book|have you booked|is my (?:appointment|booking)|when is my|thi)\b|کر دی(?![ںج])|کر دیا(?!ں)|ہو گئی|ہوگئی|ہو گیا|کب ہے|تھی/iu;
 const ASKS_OTHER =
   /\b(?:price|fees?|charges|kitne ka|kitni|address|location|kahan|cancel|reschedule)\b|قیمت|فیس|کہاں|پتہ/iu;
 // Phrases only this flow writes, so we know a booking is in progress.
@@ -100,9 +107,50 @@ const NUMBER_WORDS: Record<string, number> = {
   گیارہ: 11, بارہ: 12,
 };
 
+const MONTHS = [
+  'jan(?:uary)?|جنوری', 'feb(?:ruary)?|فروری', 'mar(?:ch)?|مارچ', 'apr(?:il)?|اپریل',
+  'may|مئی', 'june?|جون', 'july?|جولائی', 'aug(?:ust)?|اگست', 'sep(?:t(?:ember)?)?|ستمبر',
+  'oct(?:ober)?|اکتوبر', 'nov(?:ember)?|نومبر', 'dec(?:ember|amber|mber)?|دسمبر',
+];
+const MONTH = `(?:${MONTHS.join('|')})(?![\\p{L}])`;
+// "26 December", "26th dec 2026", "December 26", "26/12", "26 tareekh"
+const WRITTEN_DATE = new RegExp(
+  `(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]*(${MONTH})(?:[\\s,-]+(20\\d\\d))?` +
+    `|(?<![\\p{L}])(${MONTH})[\\s-]*(\\d{1,2})(?![\\d:])(?:st|nd|rd|th)?(?!\\s*(?:baje|bajay|بجے|am\\b|pm\\b))` +
+    `|(?<![\\d/-])(\\d{1,2})/(\\d{1,2})(?![\\d/])` +
+    `|(?<!\\d)(\\d{1,2})\\s*(?:tareekh|tarikh|tarekh|تاریخ)`,
+  'giu'
+);
+
+const western = (text: string) =>
+  text.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+
+function writtenDate(text: string, now: Date): string | undefined {
+  const match = [...western(text).matchAll(WRITTEN_DATE)].at(-1);
+  if (!match) return undefined;
+  const today = clinicDateAfter(0, now);
+  const monthOf = (name: string) =>
+    MONTHS.findIndex((m) => new RegExp(`^(?:${m})$`, 'iu').test(name)) + 1;
+  const day = Number(match[1] ?? match[5] ?? match[6] ?? match[8]);
+  const month = match[2] ? monthOf(match[2]) : match[4] ? monthOf(match[4])
+    : match[7] ? Number(match[7]) : Number(today.slice(5, 7));
+  const build = (year: number, m: number) => {
+    const date = new Date(Date.UTC(year, m - 1, day));
+    return date.getUTCMonth() === m - 1 ? date.toISOString().slice(0, 10) : undefined;
+  };
+  if (month < 1 || month > 12 || day < 1) return undefined;
+  if (match[3]) return build(Number(match[3]), month);
+  const year = Number(today.slice(0, 4));
+  const found = build(year, month);
+  if (!found || found >= today) return found;
+  // A bare day that has passed means next month; a month means next year.
+  return match[8] ? build(year, month + 1) : build(year + 1, month);
+}
+
 export function parseHour(text: string): number | undefined {
-  const normal = text
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+  const normal = western(text)
+    .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
+    .replace(WRITTEN_DATE, ' ')
     .replace(
       /(?<![\p{L}])([\p{L}]+)(?=\s*(?:baje|bajay|بجے))/giu,
       (word) => String(NUMBER_WORDS[word.toLowerCase()] ?? word)
@@ -115,6 +163,8 @@ export function parseHour(text: string): number | undefined {
 export function parseDate(text: string, now: Date = new Date()): string | undefined {
   const iso = text.match(/\d{4}-\d{2}-\d{2}/g);
   if (iso) return iso.at(-1);
+  const written = writtenDate(text, now);
+  if (written) return written;
   if (/\b(?:parson|parso|day after tomorrow)\b|پرسوں/iu.test(text))
     return clinicDateAfter(2, now);
   if (/\b(?:kal|tomorrow)\b|(?<![\u0600-\u06FF])کل(?![\u0600-\u06FF])|कल/iu.test(text))
@@ -168,6 +218,32 @@ export async function runBookingFlow(
 
 
 
+  if (APPOINTMENT_WORD.test(latest) && ASKS_STATUS.test(latest)) {
+    const saved = await deps.getLatestBooking?.();
+    const done = [...before].reverse().find((m) => m.role === 'assistant' && DONE_MESSAGE.test(m.content));
+    const date = saved?.date ?? done?.content.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    const time = saved?.time.slice(0, 5) ?? done?.content.match(/\b1[1-9]:00/)?.[0];
+    if (!date || !time)
+      return reply(
+        say(
+          '',
+          'Is number par abhi koi booking request nahi mili. Kis din ki appointment chahiye?',
+          'I do not see a booking request for this number yet. Which day would you like?'
+        )
+      );
+    const status = saved?.status ?? 'pending';
+    const [roman, en] =
+      status === 'confirmed'
+        ? ['clinic ne confirm kar di hai', 'the clinic has confirmed it']
+        : status === 'rejected' || status === 'cancelled'
+          ? ['accept nahi hui. Naya time chahiye to bata dein', 'it was not accepted. Tell me if you want another time']
+          : ['abhi pending hai, clinic confirm karega', 'it is still pending with the clinic']
+    return reply(
+      say('', `Aapki request ${date} ko ${time} ke liye hai; ${roman}.`, `Your request is for ${date} at ${time}; ${en}.`),
+      { bookingStatus: status === 'confirmed' ? 'confirmed' : 'pending' }
+    );
+  }
+
   // Only look back as far as the last completed booking.
   const sinceDone = before.map((m) => DONE_MESSAGE.test(m.content)).lastIndexOf(true);
   const recent = [...messages.slice(sinceDone + 1, last + 1)]
@@ -175,9 +251,14 @@ export async function runBookingFlow(
     .slice(-3)
     .map((m) => m.content);
   const askingForName = NAME_PROMPT.test(previous);
-  const inFlow = FLOW_MESSAGE.test(previous) || confirming || askingForName;
   const newDate = parseDate(latest, now);
   const newHour = parseHour(latest);
+  // The model may have asked the question, so also go by what the customer
+  // said a moment ago.
+  const inFlow =
+    FLOW_MESSAGE.test(previous) || confirming || askingForName ||
+    ((newDate !== undefined || newHour !== undefined) &&
+      recent.slice(0, -1).some((t) => BOOKING_INTENT.test(t)));
   const answered =
     newDate !== undefined ||
     newHour !== undefined ||
@@ -217,9 +298,10 @@ export async function runBookingFlow(
         'Maaf kijiye, abhi schedule nahi khul raha. Clinic team aap se rabta karegi.',
         'Sorry, I cannot open the schedule right now. The clinic team will contact you.'
       ),
-      { handoff: true }
+      { handoff: true, problem: `Clinic schedule fail: ${problem}` }
     );
   const free = await deps.post({ action: 'slots', date });
+  let problem = String(free.error ?? 'unknown error');
   if (free.ok !== true || !Array.isArray(free.available_slots)) return unavailable();
   const hours = free.available_slots as number[];
   const verified = [{ date, hours }];
@@ -289,7 +371,7 @@ export async function runBookingFlow(
         'Maaf kijiye, booking request submit nahi ho saki. Clinic team ko inform kar diya gaya hai.',
         'Sorry, the booking request could not be submitted. The clinic team has been alerted.'
       ),
-      { handoff: true, verified }
+      { handoff: true, verified, problem: `Booking fail: ${String(result.error ?? 'unknown error')}` }
     );
   }
   const remaining = hours.filter((h) => h !== hour);
