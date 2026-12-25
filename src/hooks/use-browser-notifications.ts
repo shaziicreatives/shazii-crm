@@ -213,25 +213,30 @@ export function useBrowserNotifications(): void {
   useEffect(() => {
     if (!user?.id) return;
     const supabase = createClient();
-    const since = new Date().toISOString();
+    // The first look only records chats already waiting for a person.
+    let first = true;
     // Chats already alerted; cleared when the chat goes back to the AI.
     const alerted = new Set<string>();
     let cancelled = false;
 
     const check = async () => {
+      // Not filtered by updated_at, so it works without a database trigger.
       const { data, error } = await supabase
         .from("conversations")
-        .select("id, ai_autoreply_disabled, ai_handoff_summary")
-        .gt("updated_at", since)
-        .limit(100);
+        .select("id, ai_handoff_summary")
+        .eq("ai_autoreply_disabled", true)
+        .limit(500);
       if (cancelled || error) return;
-      for (const row of data ?? []) {
-        if (!row.ai_autoreply_disabled || !row.ai_handoff_summary) {
-          alerted.delete(row.id);
-          continue;
-        }
-        if (alerted.has(row.id)) continue;
-        alerted.add(row.id);
+      const waiting = (data ?? []).filter((row) => row.ai_handoff_summary);
+      const ids = new Set(waiting.map((row) => row.id));
+      for (const id of alerted) if (!ids.has(id)) alerted.delete(id);
+      const fresh = waiting.filter((row) => !alerted.has(row.id));
+      fresh.forEach((row) => alerted.add(row.id));
+      if (first) {
+        first = false;
+        return;
+      }
+      for (const row of fresh) {
         playHandoffBeep();
         toast.warning(tHandoff("humanRequiredTitle"), {
           description: String(row.ai_handoff_summary).slice(0, 160),
