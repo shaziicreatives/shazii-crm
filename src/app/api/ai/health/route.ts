@@ -10,9 +10,20 @@ import { generateReply } from '@/lib/ai/generate'
  * Plain-text answer to "why is the bot not replying?", readable on a
  * phone. Shows no secrets.
  */
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     const { supabase, accountId, userId } = await requireRole('admin')
+    // Quick mode for the dashboard warning bar: no model call, no chat data.
+    if (request && new URL(request.url).searchParams.get('quick') === '1') {
+      const problems: string[] = []
+      const config = await loadAiConfig(supabase, accountId, { requireActive: false })
+      if (!config?.isActive) problems.push('AI switch OFF hai.')
+      else if (!config.autoReplyEnabled) problems.push('Auto reply OFF hai.')
+      const clinic = await checkClinicConnection()
+      if (!clinic.ok) problems.push(clinic.detail)
+      return Response.json({ problems })
+    }
+
     const limit = checkRateLimit(`ai-health:${userId}`, RATE_LIMITS.adminAction)
     if (!limit.success) return rateLimitResponse(limit)
 

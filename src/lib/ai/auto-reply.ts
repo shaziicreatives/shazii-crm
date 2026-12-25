@@ -172,6 +172,20 @@ export async function dispatchInboundToAiReply(
       await showTypingIndicator(db, accountId, inboundMessageId)
     }
 
+    // Asking for a person, or a complaint, goes straight to the team.
+    if (wantsHuman(latestInboundText)) {
+      await sendHandoffNotice(accountId, configOwnerUserId, conversationId, contactId, latestInboundText)
+      await handoffToHuman(db, {
+        accountId,
+        conversationId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        handoffAgentId: config.handoffAgentId,
+        reason: 'The customer needs a person.',
+      })
+      return
+    }
+
     // Ground the reply in the account's knowledge base (best-effort).
     const knowledge = await retrieveKnowledge(
       db,
@@ -188,7 +202,6 @@ export async function dispatchInboundToAiReply(
 
     let generated: Awaited<ReturnType<typeof generateReply>>
     let bookingCreated = false
-    let historyShared = false
     let verifiedAvailability: { date: string; hours: number[] }[] | undefined
     try {
       const clinicReply = await generateClinicAwareReply({
@@ -206,7 +219,6 @@ export async function dispatchInboundToAiReply(
       generated = clinicReply.result
       bookingCreated = clinicReply.bookingCreated
       verifiedAvailability = clinicReply.verifiedAvailability
-      historyShared = clinicReply.historyShared === true
     } catch (err) {
       console.error('[ai auto-reply] model generation failed; handing off to a human:', err)
       await handoffToHuman(db, {
@@ -262,7 +274,7 @@ export async function dispatchInboundToAiReply(
 
     text = guardUnverifiedAppointmentClaims(
       text,
-      bookingCreated ? 'pending' : historyShared ? 'confirmed' : 'unverified',
+      bookingCreated ? 'pending' : 'unverified',
       latestCustomerText,
       verifiedAvailability,
     )
@@ -282,6 +294,19 @@ export async function dispatchInboundToAiReply(
     })
 
     if (handoff || !text) {
+      // Never leave the customer in silence while a person is called.
+      if (text) {
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+          text,
+          aiGenerated: true,
+        }).catch((sendError) => console.error('[ai auto-reply] handoff message failed:', sendError))
+      } else {
+        await sendHandoffNotice(accountId, configOwnerUserId, conversationId, contactId, latestCustomerText)
+      }
       await handoffToHuman(db, {
         accountId,
         conversationId,
@@ -376,6 +401,30 @@ export async function dispatchInboundToAiReply(
   }
 }
 
+
+const WANTS_HUMAN =
+  /\b(?:human|real person|insaan|insan|staff|receptionist|manager|complaint|shikayat|emergency|urgent)\b|(?:doctor|kisi)\s+se\s+baat|call\s+(?:me|karein|karo)|شکایت|انسان|عملے|ایمرجنسی|کسی سے بات/iu
+
+function wantsHuman(text: string): boolean {
+  return WANTS_HUMAN.test(text)
+}
+
+async function sendHandoffNotice(
+  accountId: string,
+  userId: string,
+  conversationId: string,
+  contactId: string,
+  customerText: string,
+): Promise<void> {
+  const text = /[\u0600-\u06FF]/u.test(customerText)
+    ? 'آپ کا پیغام کلینک ٹیم کو بھیج دیا گیا ہے، وہ جلد جواب دیں گے۔'
+    : 'Aapka message clinic team ko bhej diya gaya hai, woh jald jawab denge.'
+  try {
+    await engineSendText({ accountId, userId, conversationId, contactId, text, aiGenerated: true })
+  } catch (error) {
+    console.error('[ai auto-reply] handoff message failed:', error)
+  }
+}
 
 /**
  * Pause one conversation and notify the workspace when the AI cannot

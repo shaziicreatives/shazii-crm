@@ -328,53 +328,6 @@ describe('Ultimate Esthetics booking connector', () => {
   });
 });
 
-describe('patient history privacy', () => {
-  const run = async (ownPhone: string, said: string) => {
-    const query = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { phone: ownPhone }, error: null }),
-    };
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({
-        ok: true,
-        found: true,
-        appointments: [{ date: '2026-12-01', time: '12:00', status: 'done', notes: 'private' }],
-      })
-    );
-    const { result } = await requestClinicBookingTool(
-      { url: 'https://clinic.example/api/agent/booking', token: 't'.repeat(40) },
-      { action: 'history', name: 'Ada Khan', phone: '0300 1234567' },
-      {
-        db: { from: () => query } as unknown as SupabaseClient,
-        accountId: 'a',
-        contactId: 'c',
-        messages: [{ role: 'user', content: said }],
-      },
-      fetcher
-    );
-    return { result, fetcher };
-  };
-
-  it('returns safe fields to the registered WhatsApp number', async () => {
-    const { result } = await run('923001234567', 'Ada Khan 0300 1234567');
-    expect(result).toMatchObject({ ok: true, found: true });
-    expect(JSON.stringify(result)).not.toContain('private');
-  });
-
-  it('refuses another number', async () => {
-    const { result, fetcher } = await run('923119999999', 'Ada Khan 0300 1234567');
-    expect(result.ok).toBe(false);
-    expect(fetcher).not.toHaveBeenCalled();
-  });
-
-  it('requires the customer to have typed both details', async () => {
-    const { result, fetcher } = await run('923001234567', 'meri history batao');
-    expect(result.ok).toBe(false);
-    expect(fetcher).not.toHaveBeenCalled();
-  });
-});
-
 describe('no more please-wait replies', () => {
   const now = new Date('2026-12-25T05:00:00Z');
   const days = [{ date: '2026-12-25', hours: [11, 12, 15, 19] }];

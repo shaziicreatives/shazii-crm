@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { createClient } from "@/lib/supabase/client";
-import type { Message, Notification as CrmNotification } from "@/types";
+import type { Message } from "@/types";
 import {
   DEFAULT_NOTIFICATION_LABELS,
   buildNotificationContent,
@@ -20,32 +20,40 @@ import {
   type NotificationLabels,
 } from "@/lib/notifications/browser-notify";
 
-function playHandoffBeep(): void {
+// Phones only allow sound after the page has been touched once, so one
+// shared context is created and resumed on that first touch.
+let audioContext: AudioContext | null = null;
+
+function unlockAudio(): void {
   if (typeof window === "undefined" || !("AudioContext" in window)) return;
   try {
-    const context = new window.AudioContext();
+    audioContext ??= new window.AudioContext();
+    if (audioContext.state === "suspended") void audioContext.resume();
+  } catch (error) {
+    console.warn("[handoff alert] audio unavailable:", error);
+  }
+}
+
+function playHandoffBeep(): void {
+  unlockAudio();
+  const context = audioContext;
+  if (!context) return;
+  // Three clear beeps.
+  for (const offset of [0, 0.45, 0.9]) {
+    const at = context.currentTime + offset;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(880, context.currentTime);
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.16, context.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.26);
+    oscillator.type = "square";
+    oscillator.frequency.setValueAtTime(880, at);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.25, at + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
     oscillator.connect(gain);
     gain.connect(context.destination);
-    oscillator.onended = () => { void context.close(); };
-    const start = () => {
-      oscillator.start(context.currentTime);
-      oscillator.stop(context.currentTime + 0.27);
-    };
-    if (context.state === "suspended") {
-      void context.resume().then(start).catch(() => { void context.close(); });
-    } else {
-      start();
-    }
-  } catch (error) {
-    console.warn("[handoff alert] audio beep unavailable:", error);
+    oscillator.start(at);
+    oscillator.stop(at + 0.32);
   }
+  navigator.vibrate?.([200, 100, 200]);
 }
 
 const serverSnapshot = () => false;
@@ -197,49 +205,61 @@ export function useBrowserNotifications(): void {
   // Human handoffs are urgent CRM events. Alert while the dashboard is
   // open even if ordinary desktop message notifications are turned off.
   useEffect(() => {
+    const events = ["pointerdown", "keydown"] as const;
+    events.forEach((e) => window.addEventListener(e, unlockAudio));
+    return () => events.forEach((e) => window.removeEventListener(e, unlockAudio));
+  }, []);
+
+  useEffect(() => {
     if (!user?.id) return;
     const supabase = createClient();
-    const channel = supabase
-      .channel(`human-required-alerts:${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`,
-        },
-        (payload) => {
-          const row = payload.new as CrmNotification;
-          if (row.type !== "human_required") return;
+    const since = new Date().toISOString();
+    // Chats already alerted; cleared when the chat goes back to the AI.
+    const alerted = new Set<string>();
+    let cancelled = false;
 
-          playHandoffBeep();
-          toast.warning(tHandoff("humanRequiredTitle"), {
-            description: tHandoff("humanRequiredBody"),
-          });
-
-          if (enabled && getNotificationPermission() === "granted") {
-            try {
-              const alert = new Notification(tHandoff("humanRequiredTitle"), {
-                body: tHandoff("humanRequiredBody"),
-                tag: `human-required:${row.conversation_id || row.id}`,
-                icon: "/icon",
-              });
-              alert.onclick = () => {
-                window.focus();
-                if (row.conversation_id) router.push(conversationHref(row.conversation_id));
-                alert.close();
-              };
-            } catch (error) {
-              console.error("[handoff alert] browser notification failed:", error);
-            }
+    const check = async () => {
+      const { data, error } = await supabase
+        .from("conversations")
+        .select("id, ai_autoreply_disabled, ai_handoff_summary")
+        .gt("updated_at", since)
+        .limit(100);
+      if (cancelled || error) return;
+      for (const row of data ?? []) {
+        if (!row.ai_autoreply_disabled || !row.ai_handoff_summary) {
+          alerted.delete(row.id);
+          continue;
+        }
+        if (alerted.has(row.id)) continue;
+        alerted.add(row.id);
+        playHandoffBeep();
+        toast.warning(tHandoff("humanRequiredTitle"), {
+          description: String(row.ai_handoff_summary).slice(0, 160),
+          duration: 30_000,
+          action: {
+            label: "Open",
+            onClick: () => router.push(conversationHref(row.id)),
+          },
+        });
+        if (enabled && getNotificationPermission() === "granted") {
+          try {
+            new Notification(tHandoff("humanRequiredTitle"), {
+              body: tHandoff("humanRequiredBody"),
+              tag: `human-required:${row.id}`,
+              icon: "/icon",
+            });
+          } catch (error) {
+            console.error("[handoff alert] browser notification failed:", error);
           }
-        },
-      )
-      .subscribe();
+        }
+      }
+    };
 
+    void check();
+    const interval = setInterval(() => void check(), 5_000);
     return () => {
-      void supabase.removeChannel(channel);
+      cancelled = true;
+      clearInterval(interval);
     };
   }, [user?.id, enabled, router, tHandoff]);
 }
