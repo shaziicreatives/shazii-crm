@@ -101,6 +101,15 @@ describe('booking flow', () => {
     expect(r?.text).toContain('Kis din ki appointment');
   });
 
+  it('does not mistake an English appointment request for Roman Urdu', async () => {
+    const { d } = deps();
+    const r = await runBookingFlow([
+      { role: 'user', content: 'I want to book an appointment tomorrow' },
+    ], d);
+    expect(r?.text).toContain('Free slots on 2026-12-26');
+    expect(r?.text).toContain('Which time should I book?');
+  });
+
   it('offers alternatives when the requested time is taken, then books the selected free time', async () => {
     const { replies, book } = await chat(['kal 3 pm appointment', '5 baje']);
     expect(replies[0]).toContain('15:00 free nahi');
