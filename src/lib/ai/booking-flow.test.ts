@@ -82,6 +82,7 @@ describe('booking flow', () => {
     messages.push({ role: 'user', content: 'Awaiz Shah' });
     const second = await runBookingFlow(messages, d);
     expect(second?.bookingCreated).toBe(true);
+    expect(second?.text).toContain('Aapki appointment request submit ho gayi hai');
     expect(book).toHaveBeenCalledWith({
       date: '2026-12-26',
       time: 13,
