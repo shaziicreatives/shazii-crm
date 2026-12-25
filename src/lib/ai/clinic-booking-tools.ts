@@ -421,10 +421,6 @@ async function callClinicBookingApi(
             appointment_date: request.date,
             appointment_time: String(hour).padStart(2, '0') + ':00',
             treatment: request.treatment?.trim().slice(0, 500) || null,
-            appointment_status: 'pending',
-            decision_status: null,
-            decision_sent_at: null,
-            decision_error: null,
           }, { onConflict: 'clinic_key,clinic_appointment_id' });
         if (mirrorError) throw mirrorError;
       } catch (error) {
