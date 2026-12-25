@@ -202,7 +202,7 @@ describe('Ultimate Esthetics booking connector', () => {
     expect(result).toEqual({
       result: {
         ok: true,
-        appointment: { status: 'pending', date: '2027-01-05', time: 11 },
+        appointment: { id: 21, status: 'pending', date: '2027-01-05', time: 11 },
       },
       bookingCreated: true,
     });
