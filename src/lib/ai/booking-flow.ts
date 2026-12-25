@@ -27,16 +27,18 @@ export interface BookingFlowReply {
   verified?: VerifiedDay[];
 }
 
-type Lang = 'ur' | 'en' | 'roman';
+type Lang = 'en' | 'roman';
 
 function language(messages: ChatMessage[]): Lang {
   const userMessages = messages.filter((m) => m.role === 'user');
   const latest = userMessages.at(-1)?.content ?? '';
   const detect = (text: string): Lang | undefined => {
-    if (/[\u0600-\u06FF]/u.test(text)) return 'ur';
-    if (/\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|han|hn|ji|jee|mujhe|karni|karna|batao|baje|kr|btao)\b/i.test(text))
+    // Roman Urdu is preferred whenever the customer uses Roman Urdu or Urdu script.
+    // Urdu script is never mirrored back to the customer.
+    if (/\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|han|hn|ji|jee|mujhe|karni|karna|batao|baje|kr|btao|apka|aap|nahi|nahin|kya|meri|mera|please bata)\b/i.test(text))
       return 'roman';
-    if (/\b(?:hello|hi|my|i|we|you|your|please|want|would|can|the|is|are|what|when|how|today|tomorrow|available|slots|book)\b/i.test(text))
+    if (/[\u0600-\u06FF]/u.test(text)) return 'roman';
+    if (/\b(?:hello|hi|my|i|we|you|your|please|want|would|can|the|is|are|what|when|how|today|tomorrow|available|slots|book|appointment|microneedling)\b/i.test(text))
       return 'en';
     return undefined;
   };
