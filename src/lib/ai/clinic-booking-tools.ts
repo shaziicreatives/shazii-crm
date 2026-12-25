@@ -539,6 +539,12 @@ async function postAction(
       available_slots: slots,
     };
   }
+  if (body.action === 'status') {
+    return {
+      ok: true,
+      appointments: Array.isArray(data.appointments) ? data.appointments : [],
+    };
+  }
   const appointment = data.appointment;
   const status =
     appointment && typeof appointment === 'object'
@@ -653,6 +659,33 @@ export function directScheduleReply(
   );
 }
 
+type LiveBooking = { date: string; time: string; status: string };
+
+/** This WhatsApp number's own upcoming requests, newest first. */
+async function liveBookings(
+  connector: ClinicBookingConnectorConfig,
+  context: ClinicBookingToolContext
+): Promise<LiveBooking[]> {
+  try {
+    const { data } = await context.db
+      .from('contacts')
+      .select('phone')
+      .eq('id', context.contactId)
+      .eq('account_id', context.accountId)
+      .maybeSingle();
+    const digits = typeof data?.phone === 'string' ? data.phone.replace(/\D/g, '') : '';
+    if (!E164_DIGITS.test(digits)) return [];
+    const response = await postAction(connector, { action: 'status', phone: `+${digits}` }, fetch);
+    if (response.ok !== true || !Array.isArray(response.appointments)) return [];
+    return (response.appointments as LiveBooking[]).filter(
+      (a) => typeof a?.date === 'string' && typeof a.time === 'string' && typeof a.status === 'string'
+    );
+  } catch (error) {
+    console.warn('[clinic booking] status lookup failed:', error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
+
 export async function generateClinicAwareReply(args: {
   config: AiConfig;
   systemPrompt: string;
@@ -689,6 +722,9 @@ export async function generateClinicAwareReply(args: {
           : null;
       },
       getLatestBooking: async () => {
+        // The clinic is the source of truth for accepted / rejected.
+        const live = await liveBookings(connector, args.context);
+        if (live.length) return live[0];
         try {
           const { data, error } = await supabaseAdmin()
             .from('clinic_appointment_links')
@@ -818,6 +854,13 @@ async function generateModelReply(args: {
       : null,
   ]);
   if (info) systemPrompt += `\n\n${info}`;
+  const own = wantsSchedule(latest) || /confirm|accept|reject|approv|status|کنفرم|منظور/iu.test(latest)
+    ? await liveBookings(connector, args.context)
+    : [];
+  if (own.length)
+    systemPrompt += `\n\nTHIS CUSTOMER'S OWN REQUESTS, checked with the clinic just now (this overrides anything said earlier in the chat): ${own
+      .map((a) => `${a.date} ${clockTime(Number(a.time.slice(0, 2)))} is ${a.status}`)
+      .join('; ')}.`;
   if (snapshot) {
     systemPrompt += `\n\n${snapshot.prompt}`;
     verifiedAvailability = snapshot.days;

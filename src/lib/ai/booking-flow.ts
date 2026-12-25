@@ -87,7 +87,7 @@ const NEGATIVE = /^\s*(?:no|nahi|nahin|ni|nai|mat|cancel|not now|نہیں|نہ)\
 const APPOINTMENT_WORD =
   /appoint|apoint|appoin|booking|اپائنٹ|اپوائنٹ|بکنگ/iu;
 const ASKS_STATUS =
-  /\b(?:kar di(?:ya)?|kr di(?:ya)?|ho ga(?:i|yi|ya)|hogai|hogayi|hogaya|hui|hoi thi|status|confirm(?:ed)? (?:hui|hai|ho)|kab (?:hai|ki|ka)|did you book|have you booked|is my (?:appointment|booking)|when is my|thi)\b|کر دی(?![ںج])|کر دیا(?!ں)|ہو گئی|ہوگئی|ہو گیا|کب ہے|تھی/iu;
+  /\b(?:kar di(?:ya)?|kr di(?:ya)?|ho ga(?:i|yi|ya)|hogai|hogayi|hogaya|hui|hoi thi|status|confirm(?:ed)? (?:hui|hai|ho)|kab (?:hai|ki|ka)|did you book|have you booked|is my (?:appointment|booking)|when is my|thi|kya (?:hua|bana)|accept|reject(?:ed)?|approved?)\b|کیا ہوا|کیا بنا|منظور|کر دی(?![ںج])|کر دیا(?!ں)|ہو گئی|ہوگئی|ہو گیا|کب ہے|تھی/iu;
 const ASKS_OTHER =
   /\b(?:price|fees?|charges|kitne ka|kitni|address|location|kahan|cancel|reschedule)\b|قیمت|فیس|کہاں|پتہ/iu;
 // Phrases only this flow writes, so we know a booking is in progress.
