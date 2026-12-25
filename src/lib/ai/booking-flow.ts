@@ -147,8 +147,8 @@ export async function runBookingFlow(
   const before = messages.slice(0, last);
   const previous = [...before].reverse().find((m) => m.role === 'assistant')?.content ?? '';
   const lang = language(messages);
-  const say = (ur: string, roman: string, en: string) =>
-    lang === 'ur' ? ur : lang === 'en' ? en : roman;
+  const say = (_ur: string, roman: string, en: string) =>
+    lang === 'en' ? en : roman;
   const reply = (text: string, extra: Partial<BookingFlowReply> = {}): BookingFlowReply => ({
     text,
     handoff: false,
