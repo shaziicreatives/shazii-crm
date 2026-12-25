@@ -79,6 +79,12 @@ describe('booking flow', () => {
     const first = await runBookingFlow(messages, d);
     expect(first?.text).toContain('apna poora naam');
     messages.push({ role: 'assistant', content: first!.text });
+    messages.push({ role: 'user', content: 'hn g' });
+    const acknowledgement = await runBookingFlow(messages, d);
+    expect(acknowledgement?.text).toContain('apna poora naam');
+    expect(book).not.toHaveBeenCalled();
+
+    messages.push({ role: 'assistant', content: acknowledgement!.text });
     messages.push({ role: 'user', content: 'Awaiz Shah' });
     const second = await runBookingFlow(messages, d);
     expect(second?.bookingCreated).toBe(true);
