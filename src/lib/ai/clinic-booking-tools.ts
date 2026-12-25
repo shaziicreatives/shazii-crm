@@ -451,6 +451,12 @@ async function postAction(
       typeof data.error === 'string'
         ? data.error.slice(0, 300)
         : 'The clinic booking request was not accepted.';
+    console.error('[clinic booking] connector rejected request:', {
+      action: body.action,
+      status: response.status,
+      code: typeof data.code === 'string' ? data.code : undefined,
+      error,
+    });
     return {
       ok: false,
       ...(typeof data.code === 'string' ? { code: data.code } : {}),
