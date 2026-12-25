@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message';
 
@@ -22,7 +23,9 @@ function json(body: Record<string, unknown>, status = 200) {
 }
 
 export async function POST(request: Request) {
-  const expected = process.env.ULTIMATE_ESTHETICS_DECISION_TOKEN?.trim() ?? '';
+  let runtimeEnv: Record<string, unknown> = {};
+  try { runtimeEnv = (getCloudflareContext() as unknown as { env?: Record<string, unknown> }).env ?? {}; } catch { /* local test fallback */ }
+  const expected = String(runtimeEnv.ULTIMATE_ESTHETICS_DECISION_TOKEN ?? process.env.ULTIMATE_ESTHETICS_DECISION_TOKEN ?? '').trim();
   const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim() ?? '';
   if (expected.length < 32 || supplied.length < 32 || !safeEqual(expected, supplied)) {
     return json({ ok: false, error: 'Unauthorized integration request.' }, 401);
