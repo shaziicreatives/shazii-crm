@@ -49,6 +49,12 @@ jobs:
           DATABASE_URL: postgresql://neon:placeholder@localhost:5432/neondb
           MEDIA_URL_SECRET: abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
+      - name: Deploy preview Worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: fcad4999de9df3ee4cfb29bd1ad68051
+
       - name: Upload preview build artifact
         uses: actions/upload-artifact@v4
         with:
