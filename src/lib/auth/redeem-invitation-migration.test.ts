@@ -48,6 +48,7 @@ describe("redeem_invitation migration", () => {
     expect(tables).toContain("contacts");
     expect(tables).toContain("api_keys");
     expect(tables).toContain("quick_replies");
+    expect(tables).toContain("clinic_appointment_links");
   });
 
   it("checks every account-scoped table for data before deleting the old account", () => {
