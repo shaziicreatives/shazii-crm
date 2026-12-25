@@ -422,7 +422,7 @@ async function postAction(
         Accept: 'application/json',
       },
       body: JSON.stringify(body),
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
     });
   } catch (error) {
