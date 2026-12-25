@@ -881,19 +881,29 @@ export async function requestClinicBookingTool(
 export async function checkClinicConnection(
   fetcher: typeof fetch = fetch
 ): Promise<{ ok: boolean; detail: string }> {
-  const connector = getConnectorConfig();
-  if (!connector)
-    return {
-      ok: false,
-      detail: 'UE_BASE_URL aur ULTIMATE_ESTHETICS_BOOKING_TOKEN dono set nahi hain.',
-    };
-  if (!connector.url) return { ok: false, detail: 'UE_BASE_URL set nahi hai.' };
-  if (!connector.token) return { ok: false, detail: 'Booking token set nahi hai.' };
+  let env: ConnectorEnvironment = {};
+  try {
+    env = (getCloudflareContext() as unknown as { env: ConnectorEnvironment }).env;
+  } catch {
+    return { ok: false, detail: 'Cloudflare settings read nahi ho sakin.' };
+  }
+  const baseUrl = String(env.UE_BASE_URL || '').trim();
+  const token = String(
+    env.ULTIMATE_ESTHETICS_BOOKING_TOKEN ||
+      env.ULTIMATE_ESTHETICS_CONNECTOR_TOKEN ||
+      ''
+  ).trim();
+  if (!baseUrl) return { ok: false, detail: 'UE_BASE_URL set nahi hai.' };
+  if (!token) return { ok: false, detail: 'Booking token set nahi hai.' };
+  if (token.length < 32)
+    return { ok: false, detail: 'Booking token bohat chhota hai (kam az kam 32 characters).' };
   let origin: string;
   try {
-    origin = new URL(connector.url).origin;
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'https:') throw new Error('https required');
+    origin = url.origin;
   } catch {
-    return { ok: false, detail: 'UE_BASE_URL sahi web address nahi hai.' };
+    return { ok: false, detail: 'UE_BASE_URL https:// wala sahi address nahi hai.' };
   }
   try {
     const response = await fetcher(
@@ -901,7 +911,7 @@ export async function checkClinicConnection(
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${connector.token}`,
+          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ action: 'doctors' }),

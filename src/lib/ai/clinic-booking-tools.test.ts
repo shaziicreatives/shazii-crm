@@ -408,7 +408,7 @@ describe('plain slot questions', () => {
 describe('clinic connection check', () => {
   it('explains a token mismatch without revealing the token', async () => {
     const { checkClinicConnection } = await import('./clinic-booking-tools');
-    h.env = { UE_BASE_URL: 'https://clinic.example', ULTIMATE_ESTHETICS_CONNECTOR_TOKEN: 'secret-token-value' };
+    Object.assign(h.env, { UE_BASE_URL: 'https://clinic.example', ULTIMATE_ESTHETICS_CONNECTOR_TOKEN: 'secret-token-value'.repeat(3) });
     const result = await checkClinicConnection(async () => Response.json({ ok: false }, { status: 401 }));
     expect(result.ok).toBe(false);
     expect(result.detail).toContain('match nahi');
