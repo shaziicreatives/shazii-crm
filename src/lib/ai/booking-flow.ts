@@ -52,6 +52,30 @@ function language(messages: ChatMessage[]): Lang {
   return 'en';
 }
 
+function parseCustomerName(
+  text: string,
+  now: Date,
+  isAffirmative: (text: string) => boolean,
+): string | undefined {
+  let candidate = text.trim();
+  const named = candidate.match(/^(?:my name is|i am|mera naam|mera nam|naam:)\s+(.+)$/i);
+  if (named) candidate = named[1].trim();
+  candidate = candidate.replace(/\s+(?:hai|he|is)$/i, '').trim();
+
+  if (
+    candidate.length < 2 ||
+    /\d/.test(candidate) ||
+    isAffirmative(text) ||
+    /^(?:ok|okay|theek|theek hai|haan|han|hn g|jee|ji|nahi|nahin|no|kal|aaj|morning|evening)$/i.test(candidate) ||
+    parseDate(candidate, now) !== undefined ||
+    parseHour(candidate) !== undefined ||
+    !/^[\p{L}][\p{L} .'-]*$/u.test(candidate)
+  ) {
+    return undefined;
+  }
+  return candidate;
+}
+
 const BOOKING_INTENT =
   /\b(?:book(?:ing)?|appointment|appoint\w*|apointment|appoinment|slot book)\b|اپائنٹ|بک(?:نگ)?(?![\u0600-\u06FF])|अपॉइंटमेंट/iu;
 const NEGATIVE = /^\s*(?:no|nahi|nahin|ni|nai|mat|cancel|not now|نہیں|نہ)\b|^\s*(?:نہیں|نہ)/iu;
@@ -225,8 +249,8 @@ export async function runBookingFlow(
     TREATMENTS.find((t) => said.includes(t)) ??
     TREATMENTS.find((t) => previous.toLowerCase().includes(t)) ??
     'consultation';
-  const suppliedName = askingForName && latest.trim().length >= 2
-    ? latest.trim()
+  const suppliedName = askingForName
+    ? parseCustomerName(latest, now, deps.isAffirmative)
     : undefined;
   const customerName = suppliedName || (await deps.getCustomerName?.())?.trim();
   if (!customerName || customerName.length < 2) {
