@@ -408,8 +408,6 @@ async function callClinicBookingApi(
     const clinicAppointmentId = appointment?.id;
     if (clinicAppointmentId !== undefined && clinicAppointmentId !== null) {
       try {
-        const start = new Date(`${request.date}T${String(hour).padStart(2, '0')}:00:00+05:00`);
-        const end = new Date(start.getTime() + 60 * 60 * 1000);
         const adminDb = supabaseAdmin();
         const { error: mirrorError } = await adminDb
           .from('clinic_appointment_links')
