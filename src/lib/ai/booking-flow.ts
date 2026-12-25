@@ -13,7 +13,9 @@ export interface BookingFlowDeps {
     date: string;
     time: number;
     treatment: string;
+    name?: string;
   }) => Promise<{ result: Result; bookingCreated: boolean }>;
+  getCustomerName?: () => Promise<string | null>;
   isAffirmative: (text: string) => boolean;
   now?: Date;
 }
@@ -28,13 +30,11 @@ export interface BookingFlowReply {
 type Lang = 'ur' | 'en' | 'roman';
 
 function language(messages: ChatMessage[]): Lang {
-  const said = messages
-    .filter((m) => m.role === 'user')
-    .slice(-4)
-    .map((m) => m.content)
-    .join(' ');
-  if (/[\u0600-\u06FF]/u.test(said)) return 'ur';
-  return /\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|hn|ji|jee|mujhe|karni|karna|batao|baje)\b/i.test(said)
+  // The latest customer message alone decides the reply script. Older Urdu
+  // messages must not turn a new Roman Urdu message into Urdu script.
+  const latest = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+  if (/[\u0600-\u06FF]/u.test(latest)) return 'ur';
+  return /\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|hn|ji|jee|mujhe|karni|karna|batao|baje|kr|btao|apointment|appointment)\b/i.test(latest)
     ? 'roman'
     : 'en';
 }
@@ -47,6 +47,8 @@ const ASKS_OTHER =
 // Phrases only this flow writes, so we know a booking is in progress.
 const FLOW_MESSAGE =
   /Kaunsa time rakhun|Which time should I|Which one would you like|کون سا وقت رکھوں|Kis din ki appointment|Which day would you like|کس دن کی اپائنٹمنٹ/iu;
+const NAME_PROMPT =
+  /(?:apna naam|aapka naam|naam bata dein|naam bata dijiye|what is your name|please (?:share|tell|provide) your name|your full name)/iu;
 const CONFIRM_MESSAGE =
   /request submit kar doon|Shall I submit|درخواست بھیج دوں/iu;
 const DONE_MESSAGE =
@@ -125,37 +127,7 @@ export async function runBookingFlow(
       )
     );
 
-  if (confirming && deps.isAffirmative(latest)) {
-    const date = previous.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-    const hour = Number(previous.match(/\b(1[1-9]):00/)?.[1]);
-    if (!date || !hour) return null;
-    const treatment =
-      TREATMENTS.find((t) => previous.toLowerCase().includes(t)) ?? 'consultation';
-    const { result, bookingCreated } = await deps.book({
-      date,
-      time: hour,
-      treatment,
-    });
-    if (bookingCreated)
-      return reply(
-        say(
-          `آپ کی درخواست جمع ہو گئی ہے: ${date}، ${hh(hour)}۔ ابھی pending ہے، کلینک تصدیق کرے گا۔`,
-          `Aapki appointment request submit ho gayi hai: ${date}, ${hh(hour)}. Abhi pending hai, clinic confirm karega.`,
-          `Your request has been submitted: ${date}, ${hh(hour)}. It is pending until the clinic confirms it.`
-        ),
-        { bookingCreated: true }
-      );
-    if (result.code !== 'SLOT_TAKEN')
-      return reply(
-        say(
-          'معذرت، بکنگ جمع نہیں ہو سکی۔ کلینک ٹیم آپ سے رابطہ کرے گی۔',
-          'Maaf kijiye, booking submit nahi ho saki. Clinic team aap se rabta karegi.',
-          'Sorry, the booking could not be submitted. The clinic team will contact you.'
-        ),
-        { handoff: true }
-      );
-    // Taken meanwhile: fall through and offer what is still free.
-  }
+
 
   // Only look back as far as the last completed booking.
   const sinceDone = before.map((m) => DONE_MESSAGE.test(m.content)).lastIndexOf(true);
@@ -163,10 +135,15 @@ export async function runBookingFlow(
     .filter((m) => m.role === 'user')
     .slice(-3)
     .map((m) => m.content);
-  const inFlow = FLOW_MESSAGE.test(previous) || confirming;
+  const askingForName = NAME_PROMPT.test(previous);
+  const inFlow = FLOW_MESSAGE.test(previous) || confirming || askingForName;
   const newDate = parseDate(latest, now);
   const newHour = parseHour(latest);
-  const answered = newDate !== undefined || newHour !== undefined;
+  const answered =
+    newDate !== undefined ||
+    newHour !== undefined ||
+    askingForName ||
+    (confirming && deps.isAffirmative(latest));
   if (ASKS_OTHER.test(latest)) return null;
   if (!BOOKING_INTENT.test(latest) && !(inFlow && answered)) return null;
 
@@ -175,7 +152,7 @@ export async function runBookingFlow(
     (inFlow ? previous.match(/\d{4}-\d{2}-\d{2}/)?.[0] : undefined) ??
     recent.map((t) => parseDate(t, now)).filter(Boolean).at(-1);
   const hour =
-    newHour ?? (keepsEarlierHour(inFlow, newDate) ? recent.map(parseHour).filter(Boolean).at(-1) : undefined);
+    newHour ?? (inFlow ? recent.map(parseHour).filter(Boolean).at(-1) : undefined);
 
   if (!date)
     return reply(
@@ -235,13 +212,55 @@ export async function runBookingFlow(
     TREATMENTS.find((t) => said.includes(t)) ??
     TREATMENTS.find((t) => previous.toLowerCase().includes(t)) ??
     'consultation';
+  const suppliedName = askingForName && latest.trim().length >= 2
+    ? latest.trim()
+    : undefined;
+  const customerName = suppliedName || (await deps.getCustomerName?.())?.trim();
+  if (!customerName || customerName.length < 2) {
+    return reply(
+      say(
+        `${date} کو ${hh(hour)} بجے کا وقت دستیاب ہے۔ بکنگ درخواست جمع کرنے کے لیے اپنا پورا نام بتا دیں۔`,
+        `${date} ko ${hh(hour)} ka time available hai. Pending booking request submit karne ke liye apna poora naam bata dein.`,
+        `${hh(hour)} on ${date} is available. Please share your full name so I can submit the pending request.`
+      ),
+      { verified }
+    );
+  }
+
+  const { result, bookingCreated } = await deps.book({
+    date,
+    time: hour,
+    treatment,
+    name: customerName,
+  });
+  if (bookingCreated) {
+    return reply(
+      say(
+        `آپ کی درخواست جمع ہو گئی ہے: ${date}، ${hh(hour)}۔ ابھی pending ہے، کلینک تصدیق کرے گا۔`,
+        `Aapki appointment request submit ho gayi hai: ${date}, ${hh(hour)}. Abhi pending hai, clinic confirm karega.`,
+        `Your request has been submitted: ${date}, ${hh(hour)}. It is pending until the clinic confirms it.`
+      ),
+      { bookingCreated: true }
+    );
+  }
+  if (result.code !== 'SLOT_TAKEN') {
+    return reply(
+      say(
+        'معذرت، بکنگ درخواست جمع نہیں ہو سکی۔ کلینک ٹیم کو اطلاع دے دی گئی ہے۔',
+        'Maaf kijiye, booking request submit nahi ho saki. Clinic team ko inform kar diya gaya hai.',
+        'Sorry, the booking request could not be submitted. The clinic team has been alerted.'
+      ),
+      { handoff: true, verified }
+    );
+  }
+  const remaining = hours.filter((h) => h !== hour);
   return reply(
     say(
-      `${date} کو ${hh(hour)} بجے ${treatment} کی درخواست بھیج دوں؟ (ہاں / نہیں)`,
-      `${date} ko ${hh(hour)} baje ${treatment} appointment request submit kar doon? (haan / nahi)`,
-      `Shall I submit a ${treatment} appointment request on ${date} at ${hh(hour)}? (yes / no)`
+      `${date} کو ${hh(hour)} ابھی ابھی بک ہو گیا ہے۔ یہ اوقات دستیاب ہیں: ${remaining.map(hh).join(', ')}۔ کون سا وقت رکھوں؟`,
+      `${hh(hour)} abhi book ho gaya hai. ${date} ko ye times available hain: ${remaining.map(hh).join(', ')}. Kaunsa time rakhun?`,
+      `${hh(hour)} was just taken. Other available times on ${date}: ${remaining.map(hh).join(', ')}. Which should I book?`
     ),
-    { verified }
+    { verified: [{ date, hours: remaining }] }
   );
 }
 
