@@ -404,3 +404,14 @@ describe('plain slot questions', () => {
     expect(isPlainSlotQuestion('hydrafacial kya hai')).toBe(false);
   });
 });
+
+describe('clinic connection check', () => {
+  it('explains a token mismatch without revealing the token', async () => {
+    const { checkClinicConnection } = await import('./clinic-booking-tools');
+    h.env = { UE_BASE_URL: 'https://clinic.example', ULTIMATE_ESTHETICS_CONNECTOR_TOKEN: 'secret-token-value' };
+    const result = await checkClinicConnection(async () => Response.json({ ok: false }, { status: 401 }));
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('match nahi');
+    expect(result.detail).not.toContain('secret-token-value');
+  });
+});

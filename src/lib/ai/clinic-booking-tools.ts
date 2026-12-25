@@ -876,3 +876,59 @@ export async function requestClinicBookingTool(
 ): Promise<{ result: Record<string, unknown>; bookingCreated: boolean }> {
   return callClinicBookingApi(config, request, context, fetcher);
 }
+
+/** For the admin health page: can this Worker reach the clinic portal? */
+export async function checkClinicConnection(
+  fetcher: typeof fetch = fetch
+): Promise<{ ok: boolean; detail: string }> {
+  const connector = getConnectorConfig();
+  if (!connector)
+    return {
+      ok: false,
+      detail: 'UE_BASE_URL aur ULTIMATE_ESTHETICS_BOOKING_TOKEN dono set nahi hain.',
+    };
+  if (!connector.url) return { ok: false, detail: 'UE_BASE_URL set nahi hai.' };
+  if (!connector.token) return { ok: false, detail: 'Booking token set nahi hai.' };
+  let origin: string;
+  try {
+    origin = new URL(connector.url).origin;
+  } catch {
+    return { ok: false, detail: 'UE_BASE_URL sahi web address nahi hai.' };
+  }
+  try {
+    const response = await fetcher(
+      new URL('/api/agent/booking', origin).toString(),
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${connector.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'doctors' }),
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      doctors?: unknown[];
+    } | null;
+    if (response.ok && data?.ok)
+      return { ok: true, detail: `${origin} se ${data.doctors?.length ?? 0} doctors mile.` };
+    const hint: Record<number, string> = {
+      401: 'Token clinic wale token se match nahi karta.',
+      403: 'Clinic admin mein CRM connection disabled hai.',
+      404: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
+      405: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
+    };
+    return {
+      ok: false,
+      detail: `${origin} ne HTTP ${response.status} diya. ${hint[response.status] ?? data?.error ?? 'Jawab samajh nahi aaya, address check karein.'}`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      detail: `${origin} tak request nahi pahunchi: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
