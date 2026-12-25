@@ -543,9 +543,17 @@ async function postAction(
       ok: false,
       error: 'The clinic did not create a pending appointment request.',
     };
+  const clinicAppointmentId = (appointment as Record<string, unknown>).id;
   return {
     ok: true,
-    appointment: { status: 'pending', date: body.date, time: body.time },
+    appointment: {
+      ...(clinicAppointmentId !== undefined && clinicAppointmentId !== null
+        ? { id: clinicAppointmentId }
+        : {}),
+      status: 'pending',
+      date: body.date,
+      time: body.time,
+    },
   };
 }
 
