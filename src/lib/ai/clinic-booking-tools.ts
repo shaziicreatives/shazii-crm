@@ -1,4 +1,5 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { supabaseAdmin } from '@/lib/flows/admin-client';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateReply } from './generate';
 import { runBookingFlow } from './booking-flow';
@@ -402,6 +403,37 @@ async function callClinicBookingApi(
     fetcher
   );
   const bookingCreated = response.ok === true;
+  if (bookingCreated) {
+    const appointment = response.appointment as Record<string, unknown> | undefined;
+    const clinicAppointmentId = appointment?.id;
+    if (clinicAppointmentId !== undefined && clinicAppointmentId !== null) {
+      try {
+        const start = new Date(`${request.date}T${String(hour).padStart(2, '0')}:00:00+05:00`);
+        const end = new Date(start.getTime() + 60 * 60 * 1000);
+        const adminDb = supabaseAdmin();
+        const { error: mirrorError } = await adminDb
+          .from('clinic_appointment_links')
+          .upsert({
+            account_id: context.accountId,
+            clinic_key: 'ultimate-esthetics',
+            clinic_appointment_id: String(clinicAppointmentId),
+            contact_id: context.contactId,
+            customer_name: customerName,
+            customer_phone: `+${phoneDigits}`,
+            appointment_date: request.date,
+            appointment_time: String(hour).padStart(2, '0') + ':00',
+            treatment: request.treatment?.trim().slice(0, 500) || null,
+            appointment_status: 'pending',
+            decision_status: null,
+            decision_sent_at: null,
+            decision_error: null,
+          }, { onConflict: 'clinic_key,clinic_appointment_id' });
+        if (mirrorError) throw mirrorError;
+      } catch (error) {
+        console.error('[clinic booking] Supabase appointment mirror failed:', error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
   return {
     result: response,
     bookingCreated,
