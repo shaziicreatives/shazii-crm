@@ -32,14 +32,6 @@ export async function loadScheduleSnapshot(
   customerText: string,
   now: Date = new Date()
 ): Promise<{ prompt: string; days: VerifiedDay[] } | null> {
-  const list = await post({ action: 'doctors' });
-  if (list.ok !== true || !Array.isArray(list.doctors)) return null;
-  const doctors = (
-    list.doctors as Array<{ id?: unknown; name?: unknown; title?: unknown }>
-  )
-    .filter((d) => typeof d.id === 'number')
-    .slice(0, 3);
-
   const labels = ['today', 'tomorrow'];
   // Kept small: every request counts against the Worker's per-message limits.
   const dates = [0, 1].map((n) => ({
@@ -57,32 +49,26 @@ export async function loadScheduleSnapshot(
       lines.push(`${date} (${label}): Sunday, clinic closed.`);
       continue;
     }
-    const all = new Set<number>();
-    const perDoctor = await Promise.all(
-      doctors.map(async (doctor) => {
-        const r = await post({ action: 'slots', doctor_id: doctor.id, date });
-        if (r.ok !== true || !Array.isArray(r.available_slots))
-          return `${doctor.name}: could not be checked`;
-        const hours = r.available_slots as number[];
-        hours.forEach((h) => all.add(h));
-        const text = hours.map((h) => `${h}:00`).join(', ') || 'fully booked';
-        return `${doctor.name} (doctor_id ${doctor.id}): ${text}`;
-      })
+    const r = await post({ action: 'slots', date });
+    if (r.ok !== true || !Array.isArray(r.available_slots)) {
+      lines.push(`${date} (${label}): could not be checked.`);
+      continue;
+    }
+    const hours = r.available_slots as number[];
+    days.push({ date, hours });
+    lines.push(
+      `${date} (${label}): ${hours.map((h) => `${h}:00`).join(', ') || 'fully booked'}`
     );
-    days.push({ date, hours: [...all].sort((a, b) => a - b) });
-    lines.push(`${date} (${label}): ${perDoctor.join(' | ')}`);
   }
 
-  const names = doctors
-    .map((d) => `${d.name} (${d.title}, doctor_id ${d.id})`)
-    .join('; ');
+  if (days.length === 0 && lines.every((l) => l.endsWith('could not be checked.')))
+    return null;
   return {
     days,
     prompt: [
       'LIVE CLINIC SCHEDULE, fetched from the clinic portal just now. It is verified.',
-      `Doctors: ${names}`,
       ...lines,
-      'For the days listed here, answer directly from this list in this reply, with no tool call and no "please wait". State the date as YYYY-MM-DD and times as HH:00. Offer at most four times. If the customer has no doctor preference, use any doctor who is free at that time. For any other day, call the slots tool.',
+      'For the days listed here, answer directly from this list in this reply, with no tool call and no "please wait". State the date as YYYY-MM-DD and times as HH:00. Offer at most four times. Never ask about or name a doctor. For any other day, call the slots tool.',
     ].join('\n'),
   };
 }

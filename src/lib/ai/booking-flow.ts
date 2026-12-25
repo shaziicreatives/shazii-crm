@@ -10,7 +10,6 @@ type Result = Record<string, unknown>;
 export interface BookingFlowDeps {
   post: (body: Record<string, unknown>) => Promise<Result>;
   book: (request: {
-    doctor_id: number;
     date: string;
     time: number;
     treatment: string;
@@ -130,15 +129,9 @@ export async function runBookingFlow(
     const date = previous.match(/\d{4}-\d{2}-\d{2}/)?.[0];
     const hour = Number(previous.match(/\b(1[1-9]):00/)?.[1]);
     if (!date || !hour) return null;
-    const list = await deps.post({ action: 'doctors' });
-    const doctor = (list.doctors as Array<{ id: number; name: string }> | undefined)?.find(
-      (d) => previous.includes(d.name)
-    );
-    if (!doctor) return null;
     const treatment =
       TREATMENTS.find((t) => previous.toLowerCase().includes(t)) ?? 'consultation';
     const { result, bookingCreated } = await deps.book({
-      doctor_id: doctor.id,
       date,
       time: hour,
       treatment,
@@ -146,9 +139,9 @@ export async function runBookingFlow(
     if (bookingCreated)
       return reply(
         say(
-          `آپ کی درخواست جمع ہو گئی ہے: ${date}، ${hh(hour)}، ${doctor.name}۔ ابھی pending ہے، کلینک تصدیق کرے گا۔`,
-          `Aapki appointment request submit ho gayi hai: ${date}, ${hh(hour)}, ${doctor.name}. Abhi pending hai, clinic confirm karega.`,
-          `Your request has been submitted: ${date}, ${hh(hour)}, ${doctor.name}. It is pending until the clinic confirms it.`
+          `آپ کی درخواست جمع ہو گئی ہے: ${date}، ${hh(hour)}۔ ابھی pending ہے، کلینک تصدیق کرے گا۔`,
+          `Aapki appointment request submit ho gayi hai: ${date}, ${hh(hour)}. Abhi pending hai, clinic confirm karega.`,
+          `Your request has been submitted: ${date}, ${hh(hour)}. It is pending until the clinic confirms it.`
         ),
         { bookingCreated: true }
       );
@@ -210,21 +203,9 @@ export async function runBookingFlow(
       ),
       { handoff: true }
     );
-  const list = await deps.post({ action: 'doctors' });
-  if (list.ok !== true || !Array.isArray(list.doctors)) return unavailable();
-  const doctors = (list.doctors as Array<{ id: number; name: string }>).slice(0, 3);
-  const free = await Promise.all(
-    doctors.map(async (doctor) => {
-      const r = await deps.post({ action: 'slots', doctor_id: doctor.id, date });
-      return {
-        doctor,
-        ok: r.ok === true && Array.isArray(r.available_slots),
-        hours: (r.ok === true && Array.isArray(r.available_slots) ? r.available_slots : []) as number[],
-      };
-    })
-  );
-  if (!free.some((f) => f.ok)) return unavailable();
-  const hours = [...new Set(free.flatMap((f) => f.hours))].sort((a, b) => a - b);
+  const free = await deps.post({ action: 'slots', date });
+  if (free.ok !== true || !Array.isArray(free.available_slots)) return unavailable();
+  const hours = free.available_slots as number[];
   const verified = [{ date, hours }];
   const options = hours.map(hh).join(', ');
 
@@ -250,20 +231,15 @@ export async function runBookingFlow(
   }
 
   const said = recent.join(' ').toLowerCase();
-  const available = free.filter((f) => f.hours.includes(hour)).map((f) => f.doctor);
-  const doctor =
-    available.find((d) =>
-      said.includes(d.name.toLowerCase().replace(/^dr\.?\s*/, '').split(' ')[0])
-    ) ?? available[0];
   const treatment =
     TREATMENTS.find((t) => said.includes(t)) ??
     TREATMENTS.find((t) => previous.toLowerCase().includes(t)) ??
     'consultation';
   return reply(
     say(
-      `${date} کو ${hh(hour)} بجے ${doctor.name} کے ساتھ ${treatment} کی درخواست بھیج دوں؟ (ہاں / نہیں)`,
-      `${date} ko ${hh(hour)} baje ${doctor.name} ke sath ${treatment} appointment request submit kar doon? (haan / nahi)`,
-      `Shall I submit a ${treatment} appointment request with ${doctor.name} on ${date} at ${hh(hour)}? (yes / no)`
+      `${date} کو ${hh(hour)} بجے ${treatment} کی درخواست بھیج دوں؟ (ہاں / نہیں)`,
+      `${date} ko ${hh(hour)} baje ${treatment} appointment request submit kar doon? (haan / nahi)`,
+      `Shall I submit a ${treatment} appointment request on ${date} at ${hh(hour)}? (yes / no)`
     ),
     { verified }
   );

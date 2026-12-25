@@ -218,7 +218,6 @@ describe('Ultimate Esthetics booking connector', () => {
           action: 'book',
           name: 'Ada',
           phone: '+923485138835',
-          doctor_id: 2,
           date: '2027-01-05',
           time: 11,
           external_booking_id: 'shazii-crm:wamid.confirmed-1',

@@ -12,10 +12,7 @@ function deps() {
     now: NOW,
     book,
     isAffirmative: (t) => /^(?:haan|hn g|ji|جی ہاں|yes)$/i.test(t.trim()),
-    post: async (b) =>
-      b.action === 'doctors'
-        ? { ok: true, doctors: [{ id: 1, name: 'Dr. Ayesha Malik' }] }
-        : { ok: true, available_slots: [11, 17, 19] },
+    post: async () => ({ ok: true, available_slots: [11, 17, 19] }),
   };
   return { d, book };
 }
@@ -55,7 +52,8 @@ describe('booking flow', () => {
     expect(replies[2]).toContain('2026-12-26 ko 19:00');
     expect(replies[2]).toContain('request submit kar doon');
     expect(replies[3]).toContain('pending');
-    expect(book).toHaveBeenCalledWith({ doctor_id: 1, date: '2026-12-26', time: 19, treatment: 'consultation' });
+    expect(replies.join(' ')).not.toMatch(/\bDr\b|doctor/i);
+    expect(book).toHaveBeenCalledWith({ date: '2026-12-26', time: 19, treatment: 'consultation' });
   });
 
   it('asks for confirmation in a form the booking guard accepts', async () => {
