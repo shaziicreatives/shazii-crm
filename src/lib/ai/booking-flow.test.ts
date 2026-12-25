@@ -12,6 +12,7 @@ function deps() {
     now: NOW,
     book,
     isAffirmative: (t) => /^(?:haan|hn g|ji|جی ہاں|yes)$/i.test(t.trim()),
+    getCustomerName: async () => 'Awaiz Shah',
     post: async () => ({ ok: true, available_slots: [11, 17, 19] }),
   };
   return { d, book };
@@ -37,38 +38,78 @@ describe('booking flow', () => {
     expect(parseHour('شام سات بجے')).toBe(19);
     expect(parseHour('7 pm')).toBe(19);
     expect(parseHour('shaam 5')).toBe(17);
+    expect(parseHour('1 baje')).toBe(13);
+    expect(parseHour('5 baje')).toBe(17);
     expect(parseHour('hello')).toBeUndefined();
   });
 
-  it('goes from request to a pending booking', async () => {
+  it('submits a pending booking as soon as the customer selects an available time', async () => {
     const { replies, book } = await chat([
       'mujhe appointment book karni hai',
       'kal',
       '7 pm',
-      'hn g',
     ]);
     expect(replies[0]).toContain('Kis din');
     expect(replies[1]).toContain('11:00, 17:00, 19:00');
-    expect(replies[2]).toContain('2026-12-26 ko 19:00');
-    expect(replies[2]).toContain('request submit kar doon');
-    expect(replies[3]).toContain('pending');
+    expect(replies[2]).toContain('pending');
     expect(replies.join(' ')).not.toMatch(/\bDr\b|doctor/i);
-    expect(book).toHaveBeenCalledWith({ date: '2026-12-26', time: 19, treatment: 'consultation' });
+    expect(book).toHaveBeenCalledWith({
+      date: '2026-12-26',
+      time: 19,
+      treatment: 'consultation',
+      name: 'Awaiz Shah',
+    });
   });
 
-  it('asks for confirmation in a form the booking guard accepts', async () => {
-    const { messages } = await chat(['kal 7 pm microneedling appointment chahiye']);
-    expect(
-      hasExplicitBookingConfirmation([...messages, { role: 'user', content: 'hn g' }], '2026-12-26', 19)
-    ).toBe(true);
+  it('keeps the legacy explicit-confirmation parser safe', () => {
+    const messages: ChatMessage[] = [
+      { role: 'assistant', content: '2026-12-26 ko 19:00 ki appointment request submit kar doon?' },
+      { role: 'user', content: 'hn g' },
+    ];
+    expect(hasExplicitBookingConfirmation(messages, '2026-12-26', 19)).toBe(true);
   });
 
-  it('offers other times when taken, and never books on "nahi"', async () => {
-    const { replies, book } = await chat(['kal 3 pm appointment', '5 baje', 'nahi']);
+  it('asks for a name only when the CRM contact has no saved name', async () => {
+    const { d, book } = deps();
+    d.getCustomerName = async () => null;
+    d.post = async () => ({ ok: true, available_slots: [11, 13, 17, 19] });
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'kal 1 baje microneedling appointment book kar do' },
+    ];
+    const first = await runBookingFlow(messages, d);
+    expect(first?.text).toContain('apna poora naam');
+    messages.push({ role: 'assistant', content: first!.text });
+    messages.push({ role: 'user', content: 'Awaiz Shah' });
+    const second = await runBookingFlow(messages, d);
+    expect(second?.bookingCreated).toBe(true);
+    expect(book).toHaveBeenCalledWith({
+      date: '2026-12-26',
+      time: 13,
+      treatment: 'microneedling',
+      name: 'Awaiz Shah',
+    });
+  });
+
+  it('uses the latest Roman Urdu message even when earlier turns were Urdu script', async () => {
+    const { d } = deps();
+    const r = await runBookingFlow([
+      { role: 'user', content: 'کل اپائنٹمنٹ چاہیے' },
+      { role: 'assistant', content: 'کس دن کی اپائنٹمنٹ چاہیے؟' },
+      { role: 'user', content: 'mujhe appointment book karni hai' },
+    ], d);
+    expect(r?.text).toContain('Kis din ki appointment');
+  });
+
+  it('offers alternatives when the requested time is taken, then books the selected free time', async () => {
+    const { replies, book } = await chat(['kal 3 pm appointment', '5 baje']);
     expect(replies[0]).toContain('15:00 free nahi');
-    expect(replies[1]).toContain('17:00');
-    expect(replies[2]).toContain('booking nahi ki');
-    expect(book).not.toHaveBeenCalled();
+    expect(replies[1]).toContain('pending');
+    expect(book).toHaveBeenCalledWith({
+      date: '2026-12-26',
+      time: 17,
+      treatment: 'consultation',
+      name: 'Awaiz Shah',
+    });
   });
 
   it('leaves other questions to the model', async () => {
@@ -80,9 +121,9 @@ describe('booking flow', () => {
 describe('replies survive the appointment-claim guard', () => {
   it('keeps every step unchanged in all languages', async () => {
     for (const lines of [
-      ['mujhe appointment book karni hai', 'kal', '7 pm', 'haan'],
-      ['I want to book an appointment tomorrow', '7 pm', 'yes'],
-      ['کل کی اپائنٹمنٹ چاہیے', 'سات بجے', 'جی ہاں'],
+      ['mujhe appointment book karni hai', 'kal', '7 pm'],
+      ['I want to book an appointment tomorrow', '7 pm'],
+      ['کل کی اپائنٹمنٹ چاہیے', 'سات بجے'],
     ]) {
       const { d } = deps();
       const messages: ChatMessage[] = [];
