@@ -30,13 +30,26 @@ export interface BookingFlowReply {
 type Lang = 'ur' | 'en' | 'roman';
 
 function language(messages: ChatMessage[]): Lang {
-  // The latest customer message alone decides the reply script. Older Urdu
-  // messages must not turn a new Roman Urdu message into Urdu script.
-  const latest = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
-  if (/[\u0600-\u06FF]/u.test(latest)) return 'ur';
-  return /\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|hn|ji|jee|mujhe|karni|karna|batao|baje|kr|btao|apointment|appointment)\b/i.test(latest)
-    ? 'roman'
-    : 'en';
+  const userMessages = messages.filter((m) => m.role === 'user');
+  const latest = userMessages.at(-1)?.content ?? '';
+  const detect = (text: string): Lang | undefined => {
+    if (/[\u0600-\u06FF]/u.test(text)) return 'ur';
+    if (/\b(?:kal|aaj|hai|hain|ki|ke|ko|kar|chahiye|haan|han|hn|ji|jee|mujhe|karni|karna|batao|baje|kr|btao|apointment|appointment)\b/i.test(text))
+      return 'roman';
+    if (/\b(?:hello|hi|my|i|we|you|your|please|want|would|can|the|is|are|what|when|how|today|tomorrow|available|slots|book)\b/i.test(text))
+      return 'en';
+    return undefined;
+  };
+
+  // Detect the latest message first. If it is only a name, number or short
+  // neutral acknowledgement, inherit the latest message that has language cues.
+  const current = detect(latest);
+  if (current) return current;
+  for (let index = userMessages.length - 2; index >= 0; index--) {
+    const previous = detect(userMessages[index].content);
+    if (previous) return previous;
+  }
+  return 'en';
 }
 
 const BOOKING_INTENT =
