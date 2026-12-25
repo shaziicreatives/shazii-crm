@@ -34,6 +34,8 @@ export interface ClinicBookingToolContext {
   contactId: string;
   inboundMessageId?: string;
   messages: ChatMessage[];
+  /** Set only by the deterministic booking flow after the customer selects a slot. */
+  bookingFlowAuthorized?: boolean;
 }
 
 export interface ClinicBookingToolRequest {
@@ -61,7 +63,7 @@ const TOOL_INSTRUCTIONS = [
   'Acknowledge the customer’s request first. For a treatment/services question, answer from verified business services or knowledge-base information before asking anything else; never invent treatments. For an appointment request, start the booking flow directly. If they say today/tomorrow or give a date, resolve it to the exact clinic-local ISO date and check slots immediately; do not ask for their name before checking availability.',
   'Read the ENTIRE conversation before every action. Never ask again for a treatment, date, time, name, or phone number already supplied. A short acknowledgement such as “hn g”, “yes”, “jee”, “okay” confirms the immediately preceding assistant question; continue the booking flow instead of restarting it. If the customer gave an exact time (for example 7 PM), immediately call slots for that date and check that exact hour (19). Do not ask Morning/Evening when an exact time is already given. If no exact time was given, check the date and offer up to four real available times across clinic hours (11:00–19:00). If the customer has not supplied a date, ask only for the date. Never ask whether they want Microneedling again when they already stated it. When stating availability, include the exact date and 24-hour time returned by the tool.',
   'Never dump the full available_slots list. The tool result will provide a shortlist of at most four representative options. Offer only those options, naturally, and do not say that the remaining schedule is empty or disclose the total number of open slots. If the shortlist has multiple choices, vary the spacing rather than implying fixed intervals.',
-  'After the customer chooses a slot, collect any missing customer name and treatment/reason. Only after the slot and required details are known, restate the exact date and time and ask whether they want you to submit a pending appointment request. Do not book until the customer explicitly confirms in their next message. The booking tool creates a pending request, never a confirmed appointment.',
+  'After the customer explicitly asks to book and selects an available slot, collect their full name only if it is not already saved on the CRM contact. Then submit the pending appointment request immediately. Do not add an extra yes/no confirmation step. A plain availability question does not authorize booking until the customer selects a time in response to the slot choices.',
   'Never tell the customer to wait or that you will check later: nothing runs after your reply. Call the slots tool in this same turn.',
   'The confirmation question before booking must contain the date as YYYY-MM-DD and the time as 24-hour HH:00, for example in Roman Urdu: "2027-01-05 ko 19:00 ki appointment request submit kar doon?"',
   'Never share or look up patient records, past appointments or other patients. Say the clinic team handles that.',
@@ -312,7 +314,8 @@ async function callClinicBookingApi(
   }
   if (
     !context.inboundMessageId ||
-    !hasExplicitBookingConfirmation(context.messages, request.date, hour)
+    (!context.bookingFlowAuthorized &&
+      !hasExplicitBookingConfirmation(context.messages, request.date, hour))
   ) {
     return {
       result: {
@@ -448,7 +451,12 @@ async function postAction(
       typeof data.error === 'string'
         ? data.error.slice(0, 300)
         : 'The clinic booking request was not accepted.';
-    return { ok: false, error };
+    return {
+      ok: false,
+      ...(typeof data.code === 'string' ? { code: data.code } : {}),
+      http_status: response.status,
+      error,
+    };
   }
 
   if (body.action === 'doctors') {
@@ -614,11 +622,26 @@ export async function generateClinicAwareReply(args: {
     const flow = await runBookingFlow(messages, {
       post: (body) => postAction(connector, body, fetch),
       isAffirmative,
+      getCustomerName: async () => {
+        const { data, error } = await args.context.db
+          .from('contacts')
+          .select('name')
+          .eq('id', args.context.contactId)
+          .eq('account_id', args.context.accountId)
+          .maybeSingle();
+        if (error) {
+          console.error('[clinic booking] customer name lookup failed:', error.message);
+          return null;
+        }
+        return typeof data?.name === 'string' && data.name.trim().length >= 2
+          ? data.name.trim()
+          : null;
+      },
       book: async (request) => {
         const outcome = await callClinicBookingApi(
           connector,
           { action: 'book', ...request },
-          { ...args.context, messages }
+          { ...args.context, messages, bookingFlowAuthorized: true }
         );
         bookingCreated = outcome.bookingCreated;
         return outcome;
