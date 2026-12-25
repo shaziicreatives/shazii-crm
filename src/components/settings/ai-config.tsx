@@ -338,7 +338,7 @@ export function AiConfig() {
 
             {provider === 'cloudflare_workers_ai' ? (
               <div className="rounded-md border border-border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
-                Cloudflare Workers AI is connected securely through this CRM's Cloudflare Worker binding. No API token or API key is required.
+                Cloudflare Workers AI is connected securely through this CRM’s Cloudflare Worker binding. No API token or API key is required.
               </div>
             ) : (
             <div className="space-y-2">
