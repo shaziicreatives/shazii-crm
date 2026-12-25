@@ -13,6 +13,7 @@ import {
 import type { AiConfig, AiUsage, ChatMessage, GenerateResult } from './types';
 
 const TOOL_MARKER = '[[UE_CLINIC_TOOL]]';
+const OUTPUT_LANGUAGE_RULE = 'STRICT OUTPUT LANGUAGE: English input => English reply. Roman Urdu input or Urdu-script input => Roman Urdu reply in Latin letters. Never output Urdu/Arabic script or Hindi/Devanagari script. This rule overrides all other style or language instructions.';
 const BOOKING_URL_PATH = '/api/agent/booking';
 const MAX_TOOL_ROUNDS = 4;
 const E164_DIGITS = /^[1-9]\d{7,14}$/;
@@ -58,7 +59,7 @@ const TOOL_INSTRUCTIONS = [
   'A server-side Ultimate Esthetics booking connector is available for this reply.',
   'Use only these exact tool calls, as the entire assistant output: [[UE_CLINIC_TOOL]]{"action":"slots","date":"YYYY-MM-DD"} (optionally include "time":19 when the customer requested 7 PM), or [[UE_CLINIC_TOOL]]{"action":"book","date":"YYYY-MM-DD","time":19,"name":"Customer name","treatment":"Reason or service"}. Never show the tool marker or JSON to the customer.',
   'Never ask which doctor, and never name or promise a doctor: reception assigns one when accepting the request.',
-  'Always reply in the latest customer message’s language and script: Urdu script, Roman Urdu, or English. Do not switch Urdu/Roman Urdu customers to English.',
+  'OUTPUT LANGUAGE IS STRICT: use only Roman Urdu or English. If the customer writes Roman Urdu or Urdu script, reply in Roman Urdu using Latin letters only. If the customer writes English, reply in English. NEVER output Urdu/Arabic-script characters, even if the customer uses Urdu script. Apply this to every reply, including booking, schedule, errors, and confirmations.',
   'The clinic has exactly one branch. Never ask the customer which branch they want; use the configured branch automatically.',
   'Acknowledge the customer’s request first. For a treatment/services question, answer from verified business services or knowledge-base information before asking anything else; never invent treatments. For an appointment request, start the booking flow directly. If they say today/tomorrow or give a date, resolve it to the exact clinic-local ISO date and check slots immediately; do not ask for their name before checking availability.',
   'Read the ENTIRE conversation before every action. Never ask again for a treatment, date, time, name, or phone number already supplied. A short acknowledgement such as “hn g”, “yes”, “jee”, “okay” confirms the immediately preceding assistant question; continue the booking flow instead of restarting it. If the customer gave an exact time (for example 7 PM), immediately call slots for that date and check that exact hour (19). Do not ask Morning/Evening when an exact time is already given. If no exact time was given, check the date and offer up to four real available times across clinic hours (11:00–19:00). If the customer has not supplied a date, ask only for the date. Never ask whether they want Microneedling again when they already stated it. When stating availability, include the exact date and 24-hour time returned by the tool.',
@@ -530,7 +531,7 @@ function clinicNow(now: Date = new Date()): string {
 function scheduleUnavailableReply(messages: ChatMessage[]): string {
   const text = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
   if (/[\u0600-\u06FF]/u.test(text))
-    return 'معذرت، ابھی شیڈول چیک نہیں ہو سکا۔ تھوڑی دیر بعد دوبارہ میسج کر دیں۔';
+    return 'Maaf kijiye, abhi schedule check nahi ho saka. Thori dair baad dobara message kar dein.';
   if (/\b(?:aap|hai|hain|kya|mujhe|hn|haan|han|ji|jee|kal|aaj|kar|chahiye|nahi)\b/i.test(text))
     return 'Maaf kijiye, abhi schedule check nahi ho saka. Thori dair baad dobara message kar dein.';
   return 'Sorry, I could not check the schedule just now. Please message again in a little while.';
@@ -559,11 +560,10 @@ export function directScheduleReply(
   connected: boolean,
   now: Date = new Date()
 ): string {
-  const urdu = /[\u0600-\u06FF]/u.test(customerText);
-  const english =
-    !urdu && !/\b(?:aaj|kal|hai|hain|ke|ki|kya|batao|btao|mujhe|baje|baad|chahiye)\b/i.test(customerText);
-  const say = (ur: string, roman: string, en: string) =>
-    urdu ? ur : english ? en : roman;
+  const romanUrdu = /[\u0600-\u06FF]/u.test(customerText) || /\b(?:aaj|kal|hai|hain|ke|ki|kya|batao|btao|mujhe|baje|baad|chahiye|aap|apko|nahi|haan|jee)\b/i.test(customerText);
+  const english = !romanUrdu;
+  const say = (_ur: string, roman: string, en: string) =>
+    english ? en : roman;
 
   if (!connected)
     return say(
@@ -726,14 +726,14 @@ async function generateModelReply(args: {
     return {
       result: await generateReply({
         config: args.config,
-        systemPrompt: `${args.systemPrompt}\nNo live schedule is connected. Never say you are checking slots or ask the customer to wait.`,
+        systemPrompt: `${args.systemPrompt}\n${OUTPUT_LANGUAGE_RULE}\nNo live schedule is connected. Never say you are checking slots or ask the customer to wait.`,
         messages: args.messages,
       }),
       bookingCreated: false,
     };
   }
 
-  let systemPrompt = `${args.systemPrompt}\n\n${TOOL_INSTRUCTIONS}\n${clinicNow()}`;
+  let systemPrompt = `${args.systemPrompt}\n\n${OUTPUT_LANGUAGE_RULE}\n${TOOL_INSTRUCTIONS}\n${clinicNow()}`;
   let usage: AiUsage | null = null;
   let verifiedAvailability: ClinicToolReply['verifiedAvailability'];
   const latest =
