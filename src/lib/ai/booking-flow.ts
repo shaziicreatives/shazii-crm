@@ -69,7 +69,7 @@ function parseCustomerName(
     /^(?:ok|okay|theek|theek hai|haan|han|hn g|jee|ji|nahi|nahin|no|kal|aaj|morning|evening)$/i.test(candidate) ||
     parseDate(candidate, now) !== undefined ||
     parseHour(candidate) !== undefined ||
-    !/^[\p{L}][\p{L} .'-]*$/u.test(candidate)
+    !/^[A-Za-z\u0600-\u06FF][A-Za-z\u0600-\u06FF .'-]*$/.test(candidate)
   ) {
     return undefined;
   }
