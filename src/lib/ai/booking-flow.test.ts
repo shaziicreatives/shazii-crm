@@ -108,7 +108,14 @@ describe('booking flow', () => {
     expect(r?.text).not.toMatch(/[\u0600-\u06FF]/);
   });
 
-  it('always replies in Roman Urdu rather than Urdu script when the customer writes Urdu script', async () => {\n    const { d } = deps();\n    const r = await runBookingFlow([{ role: 'user', content: 'کل کی اپائنٹمنٹ چاہیے' }], d);\n    expect(r?.text).toContain('Kis din ki appointment');\n    expect(r?.text).not.toMatch(/[\\u0600-\\u06FF]/);\n  });\n\n  it('does not mistake an English appointment request for Roman Urdu', async () => {
+  it('always replies in Roman Urdu rather than Urdu script when the customer writes Urdu script', async () => {
+    const { d } = deps();
+    const r = await runBookingFlow([{ role: 'user', content: 'کل کی اپائنٹمنٹ چاہیے' }], d);
+    expect(r?.text).toContain('Kis din ki appointment');
+    expect(r?.text).not.toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it('does not mistake an English appointment request for Roman Urdu', async () => {
     const { d } = deps();
     const r = await runBookingFlow([
       { role: 'user', content: 'I want to book an appointment tomorrow' },
