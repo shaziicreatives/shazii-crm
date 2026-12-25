@@ -890,17 +890,38 @@ export async function checkClinicConnection(
       error?: string;
       doctors?: unknown[];
     } | null;
-    if (response.ok && data?.ok)
-      return { ok: true, detail: `${origin} se ${data.doctors?.length ?? 0} doctors mile.` };
-    const hint: Record<number, string> = {
-      401: 'Token clinic wale token se match nahi karta.',
-      403: 'Clinic admin mein CRM connection disabled hai.',
-      404: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
-      405: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
-    };
+    if (!response.ok || !data?.ok) {
+      const hint: Record<number, string> = {
+        401: 'Token clinic wale token se match nahi karta.',
+        403: 'Clinic admin mein CRM connection disabled hai.',
+        404: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
+        405: 'Is address par booking API nahi hai. UE_BASE_URL ghalat hai.',
+      };
+      return {
+        ok: false,
+        detail: `${origin} ne HTTP ${response.status} diya. ${hint[response.status] ?? data?.error ?? 'Jawab samajh nahi aaya, address check karein.'}`,
+      };
+    }
+
+    const nextDate = clinicDateAfter(1);
+    const scheduleDate =
+      new Date(`${nextDate}T00:00:00Z`).getUTCDay() === 0
+        ? clinicDateAfter(2)
+        : nextDate;
+    const schedule = await postAction(
+      { url: new URL(BOOKING_URL_PATH, origin).toString(), token },
+      { action: 'slots', date: scheduleDate },
+      fetcher
+    );
+    if (schedule.ok !== true || !Array.isArray(schedule.available_slots)) {
+      return {
+        ok: false,
+        detail: `${origin} se ${data.doctors?.length ?? 0} doctors mile, lekin ${scheduleDate} ka schedule check fail hua: ${String(schedule.error ?? 'Unknown schedule error')} (HTTP ${String(schedule.http_status ?? 'unknown')}).`,
+      };
+    }
     return {
-      ok: false,
-      detail: `${origin} ne HTTP ${response.status} diya. ${hint[response.status] ?? data?.error ?? 'Jawab samajh nahi aaya, address check karein.'}`,
+      ok: true,
+      detail: `${origin} se ${data.doctors?.length ?? 0} doctors mile; ${scheduleDate} ka schedule bhi check ho gaya (${schedule.available_slots.length} open slots).`,
     };
   } catch (error) {
     return {
