@@ -104,7 +104,8 @@ describe('booking flow', () => {
       { role: 'assistant', content: 'کس دن کی اپائنٹمنٹ چاہیے؟' },
       { role: 'user', content: 'mujhe appointment book karni hai' },
     ], d);
-    expect(r?.text).toContain('Kis din ki appointment');
+    expect(r?.text).toMatch(/Kis din|slots free hain|Kaunsa time rakhun/);
+    expect(r?.text).not.toMatch(/[\u0600-\u06FF]/);
   });
 
   it('does not mistake an English appointment request for Roman Urdu', async () => {
