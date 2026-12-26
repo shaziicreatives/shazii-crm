@@ -6,7 +6,7 @@ import { conversationHref } from "@/lib/notifications/browser-notify";
 
 /**
  * Mount ONCE per signed-in dashboard tab (the dashboard shell, below the
- * auth gate). Plays message sounds and the hand-over siren on every page.
+ * auth gate). Plays message sounds and the hand-over beep on every page.
  */
 export function BrowserNotificationsListener() {
   const { waiting, soundBlocked, attend } = useBrowserNotifications();

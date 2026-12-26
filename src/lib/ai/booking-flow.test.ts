@@ -267,3 +267,45 @@ describe('preferred time first, 12-hour clock', () => {
     expect(book).not.toHaveBeenCalled();
   });
 });
+
+describe('memory across replies', () => {
+  const now = new Date('2026-12-26T11:55:00Z');
+  const ask = async (messages: ChatMessage[]) => {
+    const book = vi.fn(async () => ({ result: { ok: true }, bookingCreated: true }));
+    const reply = await runBookingFlow(messages, {
+      now,
+      book,
+      isAffirmative: (t) => /^(?:haan|ok)$/i.test(t),
+      getCustomerName: async () => null,
+      post: async () => ({ ok: true, available_slots: [18, 19] }),
+    });
+    return { reply, book };
+  };
+  const named: ChatMessage[] = [
+    { role: 'assistant', content: 'Please apna poora naam bata dein taake main aapki 2026-12-26, 7 PM ki appointment request submit kar sakoon.' },
+  ];
+
+  it('books the remembered day and time once the name arrives', async () => {
+    const { reply, book } = await ask([...named, { role: 'user', content: 'Ali Khan' }]);
+    expect(book).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-26', time: 19, name: 'Ali Khan' }));
+    expect(reply?.text).not.toContain('kis time');
+  });
+
+  it('keeps the name and time through a side question', async () => {
+    const { book } = await ask([
+      ...named,
+      { role: 'user', content: 'Ali Khan' },
+      { role: 'assistant', content: 'Ji bilkul.' },
+      { role: 'user', content: 'meri appointment book kar dein' },
+    ]);
+    expect(book).toHaveBeenCalledWith(expect.objectContaining({ time: 19, name: 'Ali Khan' }));
+  });
+
+  it('leaves questions about the chat to the model', async () => {
+    for (const text of ['maine pehle kya poocha tha?', 'kya aapko yaad hai?', 'facial kya hota hai?']) {
+      const { reply, book } = await ask([...named, { role: 'user', content: text }]);
+      expect(reply, text).toBeNull();
+      expect(book).not.toHaveBeenCalled();
+    }
+  });
+});

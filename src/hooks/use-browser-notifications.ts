@@ -55,21 +55,20 @@ function playMessageChime(): void {
 }
 
 /**
- * Ambulance-style wail. It loops inside the audio engine, so a background
- * tab cannot slow it down the way it slows timers.
+ * Two short beeps every five seconds. It loops inside the audio engine, so a
+ * background tab cannot slow it down the way it slows timers.
  */
-function createSiren(context: AudioContext): AudioBufferSourceNode {
+function createBeepLoop(context: AudioContext): AudioBufferSourceNode {
   const rate = context.sampleRate;
-  const buffer = context.createBuffer(1, rate * 2, rate);
+  const buffer = context.createBuffer(1, rate * 5, rate);
   const data = buffer.getChannelData(0);
-  let phase = 0;
-  for (let i = 0; i < data.length; i++) {
-    // Sweep 650 Hz -> 1450 Hz -> 650 Hz.
-    const position = i / data.length;
-    const rise = position < 0.5 ? position * 2 : 2 - position * 2;
-    phase += (2 * Math.PI * (650 + 800 * rise)) / rate;
-    data[i] = Math.sin(phase) >= 0 ? 0.7 : -0.7;
-  }
+  [0, 0.3].forEach((start) => {
+    for (let i = 0; i < rate * 0.2; i++) {
+      const t = i / rate;
+      const fade = Math.min(1, t / 0.02, (0.2 - t) / 0.02);
+      data[Math.floor(start * rate) + i] = Math.sin(2 * Math.PI * 1047 * t) * 0.9 * fade;
+    }
+  });
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.loop = true;
@@ -173,7 +172,7 @@ export function useBrowserNotifications(): HandoffAlarm {
 
   const [waiting, setWaiting] = useState<HandoffAlarm["waiting"]>([]);
   const [soundBlocked, setSoundBlocked] = useState(false);
-  const sirenRef = useRef<AudioBufferSourceNode | null>(null);
+  const beepRef = useRef<AudioBufferSourceNode | null>(null);
 
   const attend = useCallback((id?: string) => {
     const attended = readAttended();
@@ -346,19 +345,19 @@ export function useBrowserNotifications(): HandoffAlarm {
     };
   }, [user?.id, enabled, router, tHandoff]);
 
-  // Siren on while anyone is waiting, off as soon as the list is empty.
+  // Beeping while anyone is waiting, off as soon as the list is empty.
   const ringing = waiting.length > 0;
   useEffect(() => {
     const sync = () => {
       const running = audioContext?.state === "running";
       setSoundBlocked(!running);
-      if (ringing && running && !sirenRef.current && audioContext) {
-        sirenRef.current = createSiren(audioContext);
-        navigator.vibrate?.([400, 200, 400, 200, 400]);
+      if (ringing && running && !beepRef.current && audioContext) {
+        beepRef.current = createBeepLoop(audioContext);
+        navigator.vibrate?.([200, 100, 200]);
       }
-      if (!ringing && sirenRef.current) {
-        sirenRef.current.stop();
-        sirenRef.current = null;
+      if (!ringing && beepRef.current) {
+        beepRef.current.stop();
+        beepRef.current = null;
       }
     };
     sync();
@@ -366,7 +365,7 @@ export function useBrowserNotifications(): HandoffAlarm {
     return () => clearInterval(interval);
   }, [ringing]);
 
-  useEffect(() => () => sirenRef.current?.stop(), []);
+  useEffect(() => () => beepRef.current?.stop(), []);
 
   return { waiting, soundBlocked, attend };
 }

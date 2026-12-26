@@ -57,6 +57,48 @@ function language(messages: ChatMessage[]): Lang {
   return 'en';
 }
 
+const QUESTION =
+  /[?؟]|\b(?:kya|kia|kis|kon|konsa|kaunsa|kab|kyun|kyu|kaise|kitn\w*|what|which|when|why|how|did i|yaad|remember)\b|کیا|کب|کون|کیوں|کیسے|کتن/iu;
+// Asking about the chat itself: the model answers, with the whole history.
+const ABOUT_EARLIER =
+  /\b(?:pehle|pehly|pichl\w*|previous\w*|earlier|maine|mene|mny|did i|yaad|remember|tha|thi)\b|پہلے|پچھل|میں نے|تھا|تھی/iu;
+
+/**
+ * What the customer has already told us since the last completed booking, so
+ * a later reply never starts again from zero.
+ */
+function remember(
+  earlier: ChatMessage[],
+  now: Date,
+  isAffirmative: (text: string) => boolean
+): { date?: string; hour?: number; name?: string } {
+  const sinceDone = earlier.map((m) => DONE_MESSAGE.test(m.content)).lastIndexOf(true);
+  const known: { date?: string; hour?: number; name?: string } = {};
+  let asked = '';
+  // A short window: a half-finished request from long ago must not be booked.
+  for (const m of earlier.slice(sinceDone + 1).slice(-14)) {
+    if (m.role === 'assistant') {
+      asked = m.content;
+      // Our own question repeats the chosen day and time.
+      if (NAME_PROMPT.test(asked) || CONFIRM_MESSAGE.test(asked) || PREFERENCE_PROMPT.test(asked)) {
+        known.date = parseDate(asked, now) ?? known.date;
+        if (!PREFERENCE_PROMPT.test(asked)) known.hour = parseHour(asked) ?? known.hour;
+      }
+      continue;
+    }
+    if (ABOUT_EARLIER.test(m.content) && QUESTION.test(m.content)) continue;
+    const bare = FLOW_MESSAGE.test(asked) ? Number(western(m.content).match(BARE_HOUR)?.[1] ?? 0) : 0;
+    known.date = parseDate(m.content, now) ?? known.date;
+    known.hour =
+      parseHour(m.content) ??
+      (bare >= 1 && bare <= 7 ? bare + 12 : bare >= 11 && bare <= 19 ? bare : known.hour);
+    if (NAME_PROMPT.test(asked))
+      known.name = parseCustomerName(m.content, now, isAffirmative) ?? known.name;
+  }
+  if (known.date && known.date < clinicDateAfter(0, now)) delete known.date;
+  return known;
+}
+
 function parseCustomerName(
   text: string,
   now: Date,
@@ -69,6 +111,8 @@ function parseCustomerName(
 
   if (
     candidate.length < 2 ||
+    candidate.split(/\s+/).length > 4 ||
+    QUESTION.test(text) ||
     /\d/.test(candidate) ||
     isAffirmative(text) ||
     /^(?:ok|okay|theek|theek hai|haan|han|hn g|jee|ji|nahi|nahin|no|kal|aaj|morning|evening)$/i.test(candidate) ||
@@ -258,7 +302,12 @@ export async function runBookingFlow(
     .filter((m) => m.role === 'user')
     .slice(-3)
     .map((m) => m.content);
-  const askingForName = NAME_PROMPT.test(previous);
+  if (ABOUT_EARLIER.test(latest) && QUESTION.test(latest)) return null;
+  const known = remember(before, now, deps.isAffirmative);
+  const askingForName =
+    NAME_PROMPT.test(previous) &&
+    (deps.isAffirmative(latest) ||
+      parseCustomerName(latest, now, deps.isAffirmative) !== undefined);
   const newDate = parseDate(latest, now);
   const askedTime = FLOW_MESSAGE.test(previous);
   // Just "2" is a time when we have just asked for one.
@@ -284,10 +333,8 @@ export async function runBookingFlow(
   const date =
     newDate ??
     (inFlow ? previous.match(/\d{4}-\d{2}-\d{2}/)?.[0] : undefined) ??
-    recent.map((t) => parseDate(t, now)).filter(Boolean).at(-1);
-  const hour =
-    newHour ??
-    (inFlow && !anyTime ? recent.map(parseHour).filter(Boolean).at(-1) : undefined);
+    known.date;
+  const hour = newHour ?? (anyTime ? undefined : known.hour);
 
   if (!date)
     return reply(
@@ -364,7 +411,8 @@ export async function runBookingFlow(
   const suppliedName = askingForName
     ? parseCustomerName(latest, now, deps.isAffirmative)
     : undefined;
-  const customerName = suppliedName || (await deps.getCustomerName?.())?.trim();
+  const customerName =
+    suppliedName || known.name || (await deps.getCustomerName?.())?.trim();
   if (!customerName || customerName.length < 2) {
     return reply(
       say(
